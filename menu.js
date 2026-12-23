@@ -126,7 +126,7 @@ function words(menu, producer) {
     BOARD: board.map(row).join('\n          ') || '<tr><th scope="row">Nothing on the board right now. Check back soon.</th><td></td><td></td></tr>',
     STARTER: from('starter') ? `Want to bake your own? <a href="/order#starter">Live sourdough starter</a> from ${from('starter')} a jar.` : '',
     CLOSER: loaf?.bundle ? `Five loaves, ${money(loaf.bundle.price)}.` : 'Fresh bread, baked for you.',
-    ORDER_LEDE: [loaf && `Loaves are ${each(loaf)}.`, pizza.length && `Pizza doughs start at ${from('pizza')}.`, 'Pay when you get them.'].filter(Boolean).join(' '),
+    ORDER_LEDE: [loaf && `Loaves are ${each(loaf)}.`, pizza.length && `Pizza doughs start at ${from('pizza')}.`, 'Pay by cash, Apple Pay or Venmo when you get them.'].filter(Boolean).join(' '),
     FIVE_FAQ: [loaf?.bundle && `Any five loaves are ${money(loaf.bundle.price)}, in any mix of shapes.`, ...pizza.filter((i) => i.bundle).map((i) => `${esc(i.name)}: ${money(i.price)} each, five for ${money(i.bundle.price)}.`), 'Any other mix is priced one at a time, and the order page adds it up for you.'].filter(Boolean).join(' '),
     LABELS: labels.join('\n        '),
     PRODUCER: producer ? `<dt>Produced by</dt><dd>${esc(producer)}</dd>` : '',

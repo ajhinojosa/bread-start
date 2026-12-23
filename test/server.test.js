@@ -91,6 +91,10 @@ test('admin needs a login, and AJ and Kyle each have their own', async () => {
   }
 });
 
+test('pages say how to pay', async () => {
+  for (const p of ['/', '/order', '/faq']) assert.match(await (await fetch(base + p)).text(), /cash, Apple Pay or Venmo/i);
+});
+
 test('only signed-in owners see the switch between site and admin', async () => {
   const page = async (p, cookie) => { const r = await fetch(base + p, { headers: cookie ? { cookie } : {} }); return { html: await r.text(), set: r.headers.getSetCookie() }; };
   const r = await post('/admin/login', { user: 'aj', password: 'aj-pass' });

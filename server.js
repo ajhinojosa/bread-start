@@ -206,7 +206,7 @@ function emailShell(title, body) {
 }
 const table = (rows) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-top:1px solid #DBCFC1;color:#5E524B;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:8px 0;border-top:1px solid #DBCFC1;white-space:pre-wrap;word-break:break-word">${esc(v)}</td></tr>`).join('')}</table>`;
 const plain = (rows) => rows.map(([k, v]) => `${k}: ${v}`).join('\n');
-const summary = (o) => [['Order', o.number], ['Items', o.lines.map((l) => `${l.qty} x ${l.name}`).join('\n')], ...(o.method === 'delivery' ? [['Delivery fee', o.delivery ? money(o.delivery) : 'Free']] : []), ['Total', `${money(o.total)}, paid at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
+const summary = (o) => [['Order', o.number], ['Items', o.lines.map((l) => `${l.qty} x ${l.name}`).join('\n')], ...(o.method === 'delivery' ? [['Delivery fee', o.delivery ? money(o.delivery) : 'Free']] : []), ['Total', money(o.total)], ['Payment', `Cash, Apple Pay or Venmo at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
 
 function alertOwners(o) {
   const rows = [...summary(o), ['Name', o.name], ['Email', o.email], ['Phone', o.phone], ...(o.address ? [['Address', o.address + (o.minutes ? ` (${drive(o.minutes)})` : '')]] : []), ...(o.notes ? [['Notes', o.notes]] : [])];

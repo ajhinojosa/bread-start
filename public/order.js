@@ -187,7 +187,7 @@ form.addEventListener('submit', async (e) => {
     $('done-number').textContent = d.number;
     if (d.summary) {
       const when = new Date(d.date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
-      $('done-summary').textContent = `${d.summary}. ${d.method === 'delivery' ? 'Delivery' : 'Pickup'} on ${when}. ${money(d.total)}, paid at ${d.method}.`;
+      $('done-summary').textContent = `${d.summary}. ${d.method === 'delivery' ? 'Delivery' : 'Pickup'} on ${when}. ${money(d.total)}, paid at ${d.method} by cash, Apple Pay or Venmo.`;
     }
     $('done-contact').textContent = `Expect a call, text or email to agree on a time. We have ${typed('phone')} and ${typed('email')}.`;
     $('done-get').textContent = d.method === 'delivery' ? 'Kyle brings it to your address.' : "Pick it up at Kyle's kitchen on Rustic Rd in Ardmore.";
