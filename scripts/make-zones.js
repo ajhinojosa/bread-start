@@ -1,4 +1,4 @@
-// Makes delivery-zones.json: how far a car gets from the kitchen in 5, 10, 15, 20, 30 and 45 minutes.
+// Makes delivery-zones.json: how far a car gets from the kitchen in 5, 10, 15, 20, 30, 45 and 60 minutes.
 // Run once, and again only if the kitchen moves: node scripts/make-zones.js "street, city, state zip"
 // Address lookup: US Census geocoder. Drive times: Valhalla on OpenStreetMap roads.
 const fs = require('fs');
@@ -11,7 +11,7 @@ const get = async (url) => { const r = await fetch(url, { headers: { 'User-Agent
   const { x: lon, y: lat } = hit.coordinates;
   console.log(hit.matchedAddress, lat, lon);
   const zones = [];
-  for (const times of [[5, 10, 15], [20, 30, 45]]) {
+  for (const times of [[5, 10, 15], [20, 30, 45, 60]]) {
     const body = { locations: [{ lat, lon }], costing: 'auto', contours: times.map((time) => ({ time })), polygons: true, denoise: 0, generalize: 40 };
     const d = await get(`https://valhalla1.openstreetmap.de/isochrone?json=${encodeURIComponent(JSON.stringify(body))}`);
     for (const f of d.features) {
