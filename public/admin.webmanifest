@@ -3,7 +3,7 @@
   "name": "Kyle's Bakes Orders",
   "short_name": "Kyle's Bakes",
   "start_url": "/admin",
-  "scope": "/admin",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f6f0e6",
   "theme_color": "#f6f0e6",

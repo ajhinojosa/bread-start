@@ -64,6 +64,11 @@ p { margin: 0 0 1em; max-width: 68ch; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- header / footer ---------- */
+/* Signed-in owners only: hop between the public site and admin. */
+.sides { display: flex; justify-content: center; gap: 4px; background: var(--board); padding: calc(4px + env(safe-area-inset-top)) 12px 4px; }
+.sides a { display: grid; place-items: center; min-height: 44px; min-width: 128px; padding: 0 16px; border-radius: var(--r-sm); color: var(--on-board); text-decoration: none; font: 600 0.92rem/1 var(--sans); }
+.sides a:hover { text-decoration: underline; }
+.sides a[aria-current] { background: var(--marigold); color: var(--on-marigold); text-decoration: none; }
 header.top { background: var(--paper); border-bottom: 2px solid var(--ink); position: sticky; top: 0; z-index: 20; }
 header.top .wrap { display: flex; align-items: center; gap: 20px; min-height: 68px; }
 .brand { font-family: var(--wordmark); font-weight: 400; line-height: 1.02; letter-spacing: 0.005em; font-size: 1.5rem; color: var(--ink); text-decoration: none; margin: 0; white-space: nowrap; }

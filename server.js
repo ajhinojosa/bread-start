@@ -302,6 +302,11 @@ async function handleOrder(req, res) {
 const SESSION_DAYS = 30;
 const COOKIE = 'bs_admin';
 const cookie = (value, age) => `${COOKIE}=${value}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${SECURE ? '; Secure' : ''}`;
+// The sign-in cookie is only sent to /admin. This one just tells the public pages to show the switch; it unlocks nothing.
+const SIDE = 'kb_side';
+const sideCookie = (age) => `${SIDE}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${SECURE ? '; Secure' : ''}`;
+const showsSwitch = (req) => /(?:^|;\s*)kb_side=1(?:;|$)/.test(String(req.headers.cookie || ''));
+const sideSwitch = (admin) => `<nav class="sides" aria-label="Switch between site and admin"><a href="/"${admin ? '' : ' aria-current="true"'}>Public site</a><a href="/admin"${admin ? ' aria-current="true"' : ''}>Admin</a></nav>`;
 const same = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest());
 // The password is part of the key, so changing one signs that person out everywhere.
 const sign = (user, exp) => crypto.createHmac('sha256', SESSION_SECRET + '\0' + ADMINS[user].password).update(`${user}.${exp}`).digest('hex');
@@ -336,10 +341,10 @@ function guideWords() {
 
 async function handleAdmin(req, res, p) {
   const noStore = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
-  const session = (id) => { const exp = String(Date.now() + SESSION_DAYS * 864e5); return { 'Set-Cookie': cookie(`${id}.${exp}.${sign(id, exp)}`, SESSION_DAYS * 86400) }; };
+  const session = (id) => { const exp = String(Date.now() + SESSION_DAYS * 864e5); return { 'Set-Cookie': [cookie(`${id}.${exp}.${sign(id, exp)}`, SESSION_DAYS * 86400), sideCookie(SESSION_DAYS * 86400)] }; };
   const user = whoami(req);
   // Each visit renews the sign-in, so the phone app stays signed in while it is being used.
-  if (req.method === 'GET' && Object.hasOwn(PAGES, p)) return send(res, 200, Menu.fill(fs.readFileSync(path.join(VIEWS, user ? PAGES[p] : 'login.html'), 'utf8'), user ? guideWords() : {}), TYPES['.html'], { ...noStore, ...(user ? session(user) : {}) });
+  if (req.method === 'GET' && Object.hasOwn(PAGES, p)) return send(res, 200, Menu.fill(fs.readFileSync(path.join(VIEWS, user ? PAGES[p] : 'login.html'), 'utf8'), user ? { ...guideWords(), SIDES: sideSwitch(true) } : {}), TYPES['.html'], { ...noStore, ...(user ? session(user) : showsSwitch(req) ? { 'Set-Cookie': sideCookie(0) } : {}) });
   if (req.method === 'POST' && p === '/admin/login') {
     const ip = clientIp(req);
     if (over('login', ip)) return json(res, 429, { error: 'Too many tries. Wait 15 minutes and try again.' });
@@ -353,7 +358,7 @@ async function handleAdmin(req, res, p) {
     return json(res, 200, { ok: true }, session(id));
   }
   if (!user) return json(res, 401, { error: 'Please sign in again.' });
-  if (req.method === 'POST' && p === '/admin/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+  if (req.method === 'POST' && p === '/admin/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': [cookie('', 0), sideCookie(0)] });
   if (req.method === 'GET' && p === '/admin/api/orders') {
     const orders = readOrders();
     return json(res, 200, { user: ADMINS[user].name, mail: !mailReady ? 'off' : mailError ? 'failing' : 'on', pushKey: pushReady ? VAPID_PUBLIC_KEY : '', today: dayIn(), orders: visibleTo(user, orders), setup: setupFor(user, orders) });
@@ -433,8 +438,8 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
     fs.readFile(file, (err, buf) => {
       if (err) return send(res, 404, 'Not found');
-      if (p.endsWith('.html')) buf = Menu.fill(String(buf), Menu.words(store.menu, PRODUCER_INFO));
-      send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+      if (p.endsWith('.html')) buf = Menu.fill(String(buf), Menu.words(store.menu, PRODUCER_INFO)).replace('<header class="top">', (h) => (showsSwitch(req) ? sideSwitch(false) : '') + h);
+      send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'no-cache', ...(p.endsWith('.html') ? { Vary: 'Cookie' } : {}) });
     });
   } catch (e) {
     console.error('request failed:', e.message);

@@ -91,6 +91,25 @@ test('admin needs a login, and AJ and Kyle each have their own', async () => {
   }
 });
 
+test('only signed-in owners see the switch between site and admin', async () => {
+  const page = async (p, cookie) => { const r = await fetch(base + p, { headers: cookie ? { cookie } : {} }); return { html: await r.text(), set: r.headers.getSetCookie() }; };
+  const r = await post('/admin/login', { user: 'aj', password: 'aj-pass' });
+  const jar = r.headers.getSetCookie().map((c) => c.split(';')[0]);
+  const side = jar.find((c) => c.startsWith('kb_side='));
+  assert.equal(side, 'kb_side=1');
+  for (const p of ['/', '/order', '/faq']) {
+    assert.ok(!(await page(p)).html.includes('class="sides"'));
+    assert.match((await page(p, side)).html, /class="sides".*href="\/" aria-current/);
+  }
+  for (const p of ['/admin', '/admin/menu', '/admin/help']) assert.match((await page(p, jar.join('; '))).html, /class="sides".*href="\/admin" aria-current/);
+  // The marker alone opens nothing, and a dead sign-in clears it.
+  const out = await page('/admin', side);
+  assert.match(out.html, /id="login"/);
+  assert.ok(!out.html.includes('class="sides"') && !out.html.includes('{{'));
+  assert.ok(out.set.some((c) => c.startsWith('kb_side=1') && c.includes('Max-Age=0')));
+  assert.equal((await fetch(base + '/admin/api/orders', { headers: { cookie: side } })).status, 401);
+});
+
 test('status changes are saved with who made them', async () => {
   const Cookie = await login('kyle', 'kyle-pass');
   const get = async () => (await (await fetch(base + '/admin/api/orders', { headers: { Cookie } })).json()).orders[0];
