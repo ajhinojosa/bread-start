@@ -40,16 +40,16 @@ async function locate(address) {
     if (hit) place = { found: true, matched: hit.matchedAddress, minutes: minutesTo(hit.coordinates.x, hit.coordinates.y) };
   } catch (e) {
     console.error('address lookup failed:', e.message);
-    return place; // not remembered, so the next try can work
+    return { found: false, down: true }; // not remembered, so the next try can work
   }
   if (seen.size >= 500) seen.delete(seen.keys().next().value);
   seen.set(key, place);
   return place;
 }
 
-// fee null means Kyle sets the price with the customer: no prices entered yet, or the address was not found.
+// fee null means there is no price: the address was not found (found: false) or is too far (out: true).
 function quote(place, tiers) {
-  if (!tiers.some((t) => t.fee !== null) || !place.found) return { ...place, fee: null, out: false };
+  if (!place.found) return { ...place, fee: null, out: false };
   const fee = tiers.find((t) => t.minutes === place.minutes)?.fee ?? null;
   return { ...place, fee, out: fee === null };
 }

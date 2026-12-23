@@ -39,21 +39,46 @@ function render() {
   rows.sort((a, b) => (filter === 'open' || OPEN.includes(filter) ? a.date.localeCompare(b.date) || a.at.localeCompare(b.at) : b.at.localeCompare(a.at)));
   $('count').textContent = rows.length === 1 ? '1 order' : `${rows.length} orders`;
   $('list').replaceChildren(...rows.map(card));
-  if (!rows.length) $('list').append(el('p', orders.length ? 'No orders match.' : 'No orders yet.', 'empty'));
+  if (!rows.length) $('list').append(empty(q));
 }
+
+function empty(q) {
+  const box = el('div', null, 'empty');
+  const act = (text, onclick) => { const b = el('button', text, 'btn ghost sm'); b.type = 'button'; b.onclick = onclick; box.append(b); };
+  if (q) {
+    box.append(el('h2', 'Nothing matches that search'), el('p', filter === 'all' ? 'Try part of a name, phone number or order number.' : `You are only looking at ${FILTERS[filter].toLowerCase()} orders.`));
+    act(filter === 'all' ? 'Clear search' : 'Search all orders', () => { if (filter === 'all') $('q').value = ''; filter = 'all'; render(); $('q').focus(); });
+  } else if (filter === 'open' || !orders.length) {
+    box.append(el('h2', orders.length ? 'No open orders' : 'No orders yet'), el('p', 'New orders land here, soonest due first. Share the order page to bring some in.'));
+    act('Share the order page', async () => {
+      const url = location.origin + '/order.html';
+      try {
+        if (navigator.share) await navigator.share({ title: "Kyle's Bakes", url });
+        else { await navigator.clipboard.writeText(url); box.querySelector('button').textContent = 'Link copied'; }
+      } catch (e) { if (e.name !== 'AbortError') notice(`Couldn't share it. The address is ${url}`); }
+    });
+  } else box.append(el('h2', `No ${FILTERS[filter].toLowerCase()} orders`), el('p', { new: 'Orders nobody has contacted yet show here.', confirmed: 'Orders with a time agreed show here.', ready: 'Orders baked and waiting show here.', done: 'Orders handed over and paid show here.', canceled: 'Canceled orders stay on record here.' }[filter] || ''));
+  return box;
+}
+// What to do next, said on the practice order only.
+const COACH = { new: 'With a real order, call, text or email the customer now to agree on a time. Then change New to Confirmed, at the top of this order.', confirmed: "You've agreed on a time. When the bread is baked, change this to Ready.", ready: "Baked and waiting. When it's handed over and paid, change this to Done. This practice order then disappears." };
 
 function card(o) {
   const open = OPEN.includes(o.status);
-  const a = el('article', null, open ? '' : 'closed');
+  const a = el('article', null, open ? (o.practice ? 'practice' : '') : 'closed');
   const head = el('div', null, 'head');
   const pick = el('select');
   pick.setAttribute('aria-label', `Status of ${o.number}`);
   for (const [k, v] of Object.entries(LABEL)) pick.append(new Option(v, k, false, k === o.status));
   pick.onchange = async () => {
     pick.disabled = true;
-    try { await api('/admin/api/status', { id: o.id, status: pick.value }); await load(); } catch (e) { pick.value = o.status; pick.disabled = false; notice(e.message || "Couldn't save that. Try again."); }
+    try { await api('/admin/api/status', { id: o.id, status: pick.value }); await load(); if (o.practice) (document.querySelector('.practice select') || $('q')).focus(); } catch (e) { pick.value = o.status; pick.disabled = false; notice(e.message || "Couldn't save that. Try again."); }
   };
   head.append(el('h2', o.name), el('span', o.number, 'meta'), pick);
+  if (o.practice) {
+    a.append(head, el('p', `${o.summary} · ${CATALOG.money(o.total)}`, 'what'), el('p', `Pickup ${day(o.date)}`), el('p', COACH[o.status], 'coach'));
+    return a;
+  }
   const late = open && o.date < today;
   const due = el('p', `${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${day(o.date)}${late ? ' (past due)' : o.date === today ? ' (today)' : ''}`, late ? 'late' : '');
   const contact = el('p');
@@ -70,10 +95,12 @@ function card(o) {
 async function load() {
   const d = await api('/admin/api/orders');
   ({ orders, today, mail, pushKey } = d);
+  if (location.hash === '#setup' && d.setup.hidden) { await api('/admin/api/setup', { hidden: false }); d.setup.hidden = false; }
   $('who').textContent = `Signed in as ${d.user}`;
   mailNotice();
   render();
-  showPhone(pushKey);
+  showSetup(d.setup, orders.some((o) => OPEN.includes(o.status)));
+  await showPhone(pushKey);
 }
 $('q').addEventListener('input', render);
 $('logout').onclick = async () => { try { await removeDevice(); await api('/admin/logout', {}); location.reload(); } catch (e) { notice("Couldn't sign out. Try again."); } };
@@ -81,3 +108,4 @@ const refresh = () => load().catch(() => notice("Couldn't load orders. Check you
 refresh();
 // Pick up new orders when returning to the tab, unless a status menu is in use.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && document.activeElement?.tagName !== 'SELECT') refresh(); });
+addEventListener('hashchange', refresh);

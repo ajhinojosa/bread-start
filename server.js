@@ -112,6 +112,26 @@ function readOrders() {
   }
   return [...orders.values()];
 }
+// First-run steps under Orders. setup.json holds only choices; whether a step is done is worked out from real data where it can be.
+const SETUP = path.join(DATA_DIR, 'setup.json');
+function readSetup() {
+  try { return JSON.parse(fs.readFileSync(SETUP, 'utf8')); } catch { return {}; }
+}
+function setupFor(user, orders) {
+  const s = readSetup(), { delivery } = store.menu;
+  return {
+    hidden: !!s[`hidden-${user}`],
+    done: {
+      ...(pushReady ? { alerts: readDevices().some((d) => d.user === user) } : {}),
+      menu: !!s.menu,
+      delivery: !delivery.on || delivery.tiers.some((t) => t.fee !== null),
+      practice: orders.some((o) => o.practice === user && CLOSED.includes(o.status)),
+    },
+  };
+}
+// Practice orders belong to one person and disappear once finished.
+const CLOSED = ['done', 'canceled'];
+const visibleTo = (user, orders) => orders.filter((o) => !o.practice || (o.practice === user && !CLOSED.includes(o.status)));
 const append = (event) => fs.appendFileSync(DB, JSON.stringify(event) + '\n');
 
 async function parseOrder(d) {
@@ -142,6 +162,8 @@ async function parseOrder(d) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return fail('date', 'Please choose a date.');
   if (date < dayIn(1) || date > dayIn(MAX_DAYS_OUT)) return fail('date', `Please choose a date from tomorrow up to ${MAX_DAYS_OUT} days out.`);
   const place = d.method === 'delivery' ? quote(await locate(address), DELIVERY.tiers) : { fee: 0 };
+  if (place.down) return fail('address', "We couldn't check that address just now. Please try again in a minute, or choose pickup.");
+  if (d.method === 'delivery' && !place.found) return fail('address', "We couldn't find that address, so we can't price the delivery. Please check it, or choose pickup.");
   if (place.out) return fail('address', "That address is outside our delivery area. Please choose pickup, or check the address.");
   const { lines, total, delivery } = store.shop.priceOrder(qty, place.fee);
   // Never charge a price the customer did not see.
@@ -184,7 +206,7 @@ function emailShell(title, body) {
 }
 const table = (rows) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-top:1px solid #DBCFC1;color:#5E524B;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:8px 0;border-top:1px solid #DBCFC1;white-space:pre-wrap;word-break:break-word">${esc(v)}</td></tr>`).join('')}</table>`;
 const plain = (rows) => rows.map(([k, v]) => `${k}: ${v}`).join('\n');
-const summary = (o) => [['Order', o.number], ['Items', o.lines.map((l) => `${l.qty} x ${l.name}`).join('\n')], ...(o.method === 'delivery' ? [['Delivery fee', o.delivery === null ? 'To be confirmed' : o.delivery ? money(o.delivery) : 'Free']] : []), ['Total', `${money(o.total)}${o.delivery === null ? ' plus delivery' : ''}, paid at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
+const summary = (o) => [['Order', o.number], ['Items', o.lines.map((l) => `${l.qty} x ${l.name}`).join('\n')], ...(o.method === 'delivery' ? [['Delivery fee', o.delivery ? money(o.delivery) : 'Free']] : []), ['Total', `${money(o.total)}, paid at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
 
 function alertOwners(o) {
   const rows = [...summary(o), ['Name', o.name], ['Email', o.email], ['Phone', o.phone], ...(o.address ? [['Address', o.address + (o.minutes ? ` (${drive(o.minutes)})` : '')]] : []), ...(o.notes ? [['Notes', o.notes]] : [])];
@@ -239,7 +261,7 @@ async function pushTo(devices, message) {
   }));
   return results.filter(Boolean).length;
 }
-const pushOrder = (o) => pushTo(readDevices(), { title: `New order from ${o.name.slice(0, 60)}`, body: `${o.summary}. ${money(o.total)}${o.delivery === null ? ' plus delivery' : ''}. ${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${prettyDay(o.date)}.`, tag: o.number });
+const pushOrder = (o, devices = readDevices()) => pushTo(devices, { title: `New order from ${o.name.slice(0, 60)}`, body: `${o.summary}. ${money(o.total)}. ${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${prettyDay(o.date)}.`, tag: o.number });
 
 function parseDevice(d, user) {
   const { endpoint, keys } = d || {};
@@ -296,7 +318,7 @@ function csv() {
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // block spreadsheet formula injection
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  return [cols.join(','), ...readOrders().map((o) => cols.map((c) => q(o[c])).join(','))].join('\r\n');
+  return [cols.join(','), ...readOrders().filter((o) => !o.practice).map((o) => cols.map((c) => q(o[c])).join(','))].join('\r\n');
 }
 
 const PAGES = { '/admin': 'admin.html', '/admin/menu': 'menu.html', '/admin/help': 'help.html' };
@@ -308,7 +330,7 @@ function guideWords() {
   return {
     MAIL_NOW: !mailReady ? '<strong>Off.</strong> Nobody gets emails yet, so contact each customer yourself.' : mailError ? '<strong>Failing.</strong> The last email did not send. Tell AJ.' : `<strong>On.</strong> Order emails go to ${esc(NOTIFY_TO.join(' and '))}, and the customer gets a confirmation.`,
     PUSH_NOW: !pushReady ? '<strong>Off.</strong>' : `<strong>${devices.length ? 'On' : 'Ready, but no device has them turned on'}.</strong> ${count}.`,
-    DELIVERY_NOW: !store.menu.delivery.on ? '<strong>Off.</strong> Customers can only choose pickup.' : priced ? '<strong>On.</strong> Priced by drive time.' : '<strong>On, with no prices entered.</strong> You agree the price with each customer.',
+    DELIVERY_NOW: !store.menu.delivery.on ? '<strong>Off.</strong> Customers can only choose pickup.' : priced ? '<strong>On.</strong> Priced by drive time.' : '<strong>Not offered yet.</strong> Enter delivery prices under Menu, and customers can choose it.',
   };
 }
 
@@ -332,7 +354,29 @@ async function handleAdmin(req, res, p) {
   }
   if (!user) return json(res, 401, { error: 'Please sign in again.' });
   if (req.method === 'POST' && p === '/admin/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
-  if (req.method === 'GET' && p === '/admin/api/orders') return json(res, 200, { user: ADMINS[user].name, mail: !mailReady ? 'off' : mailError ? 'failing' : 'on', pushKey: pushReady ? VAPID_PUBLIC_KEY : '', today: dayIn(), orders: readOrders() });
+  if (req.method === 'GET' && p === '/admin/api/orders') {
+    const orders = readOrders();
+    return json(res, 200, { user: ADMINS[user].name, mail: !mailReady ? 'off' : mailError ? 'failing' : 'on', pushKey: pushReady ? VAPID_PUBLIC_KEY : '', today: dayIn(), orders: visibleTo(user, orders), setup: setupFor(user, orders) });
+  }
+  if (req.method === 'POST' && p === '/admin/api/setup') {
+    const d = await readJson(req);
+    const s = readSetup();
+    if (typeof d?.hidden === 'boolean') s[`hidden-${user}`] = d.hidden;
+    else if (d?.done === 'menu') s.menu = true;
+    else return json(res, 400, { error: 'Unknown setup step.' });
+    fs.writeFileSync(SETUP + '.tmp', JSON.stringify(s));
+    fs.renameSync(SETUP + '.tmp', SETUP);
+    return json(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && p === '/admin/api/practice') { // no email, and only this person's devices hear about it
+    if (visibleTo(user, readOrders()).some((o) => o.practice)) return json(res, 200, { ok: true, sent: 0 });
+    const first = store.shop.ITEMS[0];
+    if (!first) return json(res, 400, { error: 'Put something on the menu first.' });
+    const { lines, total, delivery } = store.shop.priceOrder({ [first.id]: 2 });
+    const o = { id: crypto.randomUUID(), number: 'PRACTICE', practice: user, at: new Date().toISOString(), lines, summary: lines.map((l) => `${l.qty} x ${l.name}`).join(', '), total, delivery, minutes: null, method: 'pickup', date: dayIn(1), name: 'Practice customer', email: '', phone: '', address: '', notes: '' };
+    append({ kind: 'order', order: o });
+    return json(res, 200, { ok: true, sent: await pushOrder(o, readDevices().filter((d) => d.user === user)) });
+  }
   if (req.method === 'POST' && p === '/admin/api/status') {
     const d = await readJson(req);
     if (!d || !STATUSES.includes(d.status)) return json(res, 400, { error: 'Unknown status.' });

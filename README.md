@@ -28,4 +28,4 @@ Open `/admin` on the phone and add it to the home screen. On iPhone, notificatio
 
 ## Delivery prices
 
-`delivery-zones.json` holds the areas a car reaches from the kitchen in 5, 10, 15, 20 and 30 minutes, made once from OpenStreetMap roads. If the kitchen moves, run `node scripts/make-zones.js "street, city, state zip"`. Each customer address is looked up with the free US Census geocoder and matched to a zone in `delivery.js`. If the lookup fails, the order still goes through and Kyle sets the price.
+`delivery-zones.json` holds the areas a car reaches from the kitchen in 5, 10, 15, 20 and 30 minutes, made once from OpenStreetMap roads. If the kitchen moves, run `node scripts/make-zones.js "street, city, state zip"`. Each customer address is looked up with the free US Census geocoder and matched to a zone in `delivery.js`. If an address can't be found or priced, the customer is asked to check it or choose pickup. Delivery is not offered until prices are entered.

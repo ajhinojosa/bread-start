@@ -20,7 +20,7 @@ function panel(title, text, label, action) {
   b.textContent = label || '';
   b.onclick = async () => {
     b.disabled = true;
-    try { await action(); } catch (e) { notice(e.message || "That didn't work. Try again."); } finally { b.disabled = false; }
+    try { await action(); await refresh(); } catch (e) { notice(e.message || "That didn't work. Try again."); } finally { b.disabled = false; }
   };
   document.getElementById('phone').hidden = false;
 }

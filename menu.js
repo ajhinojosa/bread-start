@@ -100,7 +100,7 @@ function parse(d) {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const dot = (s) => (/[.!?]$/.test(s) ? s : s + '.');
 function words(menu, producer) {
-  const { GROUPS, ITEMS } = build(menu);
+  const { GROUPS, ITEMS, DELIVERY: d } = build(menu);
   const loaf = GROUPS.loaves?.price ? GROUPS.loaves : null;
   const each = (x) => `${money(x.price)} each${x.bundle ? ` or five for ${money(x.bundle.price)}` : ''}`;
   const priced = (key) => ITEMS.filter((i) => i.group === key && i.price);
@@ -115,9 +115,9 @@ function words(menu, producer) {
     const items = menu.items.filter((i) => i.group === key && i.on);
     return [...(items.some((i) => !i.ingredients) ? [label(g.name, menu.groups[key])] : []), ...items.filter((i) => i.ingredients).map((i) => label(i.name, i))];
   });
-  const d = menu.delivery;
   const tiers = d.tiers.filter((t) => t.fee !== null);
   const free = tiers.length && d.freeOver ? `Free on orders of ${money(d.freeOver)} or more.` : '';
+  const cost = `The price is set by distance: ${tiers.map((t) => `${t.fee ? money(t.fee) : 'free'} within ${t.minutes} minutes`).join(', ')}, by road from the kitchen.`;
   const pizza = priced('pizza');
   return {
     LOAF_LINE: loaf ? `Loaves ${each(loaf)}.` : '',
@@ -130,11 +130,11 @@ function words(menu, producer) {
     FIVE_FAQ: [loaf?.bundle && `Any five loaves are ${money(loaf.bundle.price)}, in any mix of shapes.`, ...pizza.filter((i) => i.bundle).map((i) => `${esc(i.name)}: ${money(i.price)} each, five for ${money(i.bundle.price)}.`), 'Any other mix is priced one at a time, and the order page adds it up for you.'].filter(Boolean).join(' '),
     LABELS: labels.join('\n        '),
     PRODUCER: producer ? `<dt>Produced by</dt><dd>${esc(producer)}</dd>` : '',
-    DELIVERY_OPTION: d.on ? `<label class="opt"><input type="radio" name="method" value="delivery"><span><b>Local delivery</b><span>${esc([d.area && dot(d.area), tiers.length ? 'The price depends on the drive. Enter your address below to see it.' : 'Kyle confirms the price with you.', free].filter(Boolean).join(' '))}</span></span></label>` : '',
+    DELIVERY_OPTION: d.on ? `<label class="opt"><input type="radio" name="method" value="delivery"><span><b>Local delivery</b><span>${esc([d.area && dot(d.area), cost, free].filter(Boolean).join(' '))}</span></span></label>` : '',
     OR_DELIVERY: d.on ? ' or delivery' : '',
     OR_LOCAL: d.on ? ', or local delivery' : '',
-    OR_ASK: d.on ? ', or ask for local delivery' : '',
-    DELIVERY_FAQ: d.on ? esc([d.area && dot(d.area), tiers.length ? `The price depends on how long the drive is: ${tiers.map((t) => `${t.fee ? money(t.fee) : 'free'} within ${t.minutes} minutes`).join(', ')}.` : 'Kyle confirms the price with you.', free].filter(Boolean).join(' ')) : 'Not right now. Pickup is in Ardmore.',
+    OR_ASK: d.on ? ', or get local delivery' : '',
+    DELIVERY_FAQ: d.on ? esc([d.area && dot(d.area), cost, 'Enter your address on the order page to see yours.', free].filter(Boolean).join(' ')) : 'Not right now. Pickup is in Ardmore.',
   };
 }
 const fill = (html, w) => html.replace(/\{\{([A-Z_]+)\}\}/g, (all, k) => w[k] ?? all);

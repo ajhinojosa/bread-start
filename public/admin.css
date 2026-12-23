@@ -44,3 +44,14 @@ body.portal .guide h2 { font-size: 1.25rem; margin: 34px 0 10px; } body.portal .
 .guide p, .guide li, .guide dd { max-width: 66ch; } .guide li { margin-bottom: 8px; } .guide ul, .guide ol { padding-left: 1.3em; margin: 0 0 12px; }
 .guide dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 20px; margin: 0 0 14px; } .guide dt, .guide dd { margin: 0; padding: 9px 0; border-top: 1px dashed var(--line-2); } .guide dt { font-weight: 700; }
 @media (max-width: 560px) { .savebar p { flex-basis: 100%; } .savebar .btn { flex: 1; } }
+/* First-run steps and empty lists */
+.setup { border-top: 2px solid var(--marigold); margin: 0 0 24px; }
+.setup-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 6px 0; } body.portal .setup-head h2 { font-size: 1.12rem; } .setup-head .meta { margin: 0; }
+.setup details { border-top: 1px solid var(--line); } .setup details:last-of-type { border-bottom: 1px solid var(--line); }
+.setup summary { display: flex; align-items: center; gap: 10px; min-height: 48px; font-weight: 600; cursor: pointer; list-style: none; } .setup summary::-webkit-details-marker { display: none; }
+.setup summary::before { content: ''; flex: none; width: 20px; height: 20px; border: 2px solid var(--line-2); border-radius: 50%; }
+.setup .ok summary { color: var(--ink-2); font-weight: 400; } .setup .ok summary::before { content: '\2713'; display: grid; place-items: center; background: var(--juniper); border-color: var(--juniper); color: var(--paper); font: 700 0.75rem/1 var(--sans); }
+.setup details > p { margin: 0 0 12px 30px; max-width: 60ch; color: var(--ink-2); } .setup details > .btn { margin: 0 0 16px 30px; } .setup details > .btn + .btn { margin-left: 6px; } .setup .phone { margin: 0 0 16px 30px; }
+.coach { background: var(--marigold-wash); border-radius: var(--r-sm); padding: 10px 12px; }
+.empty h2 { font-size: 1.12rem; margin-bottom: 6px !important; } .empty p { margin: 0 auto 14px; }
+@media (max-width: 480px) { .setup details > p, .setup details > .btn, .setup .phone { margin-left: 0; } .setup details > .btn + .btn { margin-left: 0; } }

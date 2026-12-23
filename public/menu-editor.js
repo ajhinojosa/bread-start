@@ -106,8 +106,9 @@ function draw() {
   const d = draft.delivery, box = el('section', null, 'sect'), form = el('div', null, 'group-price menu-form');
   form.append(check('Offer delivery', d), el('p', 'Price by driving time from the kitchen. Customers see theirs when they enter an address.'),
     ...d.tiers.map((t) => field(`Within ${t.minutes} min`, t, 'fee', { cash: true })),
-    el('p', 'Use 0 for free. Leave the longest drives blank if you do not go that far. If all five are blank, you agree the price with each customer.'),
+    el('p', 'Use 0 for free. Leave the longest drives blank if you do not go that far. If all five are blank, customers can only choose pickup.'),
     field('Free over', d, 'freeOver', { cash: true }), field('Where you deliver', d, 'area', { max: 160 }));
+  box.id = 'delivery';
   box.append(el('h2', 'Delivery'), form);
   $('menu').replaceChildren(...Object.keys(SECTIONS).map(section), box);
 }
@@ -144,4 +145,4 @@ $('save').onclick = async () => {
 };
 $('discard').onclick = () => use(saved);
 addEventListener('beforeunload', (e) => { if (draft && dirty()) e.preventDefault(); });
-api().then((d) => { $('who').textContent = `Signed in as ${d.user}`; use(d.menu); }).catch((e) => (e.signedOut ? location.reload() : state("Couldn't load the menu. Check your connection and reload.", true)));
+api().then((d) => { $('who').textContent = `Signed in as ${d.user}`; use(d.menu); if (location.hash === '#delivery') $('delivery').scrollIntoView(); }).catch((e) => (e.signedOut ? location.reload() : state("Couldn't load the menu. Check your connection and reload.", true)));

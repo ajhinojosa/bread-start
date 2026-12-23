@@ -21,6 +21,7 @@ for (const [key, g] of Object.entries(GROUPS)) {
   const deal = (x, each) => `${money(x.price)}${each}${x.bundle ? `, ${x.bundle.count} for ${money(x.bundle.price)}` : ''}`;
   if (g.price) head.append(el('p', deal(g, ' each'), 'deal'));
   box.append(el('legend', g.name, 'sr'), head);
+  if (g.hint) box.append(el('p', g.hint, 'group-hint'));
   for (const item of ITEMS.filter((i) => i.group === key)) {
     const row = el('div', null, 'item');
     const words = el('div');
@@ -59,32 +60,52 @@ function nudge({ nearly, saved, total }) {
 
 // ---------- delivery price, looked up from the address ----------
 const delivering = () => form.elements.method.value === 'delivery';
-let place = null, checking = null, checked = '';
+let place = null, checking = null, checked = '', timer;
 const current = () => priceOrder(qty, delivering() ? place?.fee ?? null : 0);
 const say = (text, bad) => { $('drive').textContent = text; $('drive').className = bad ? 'drive bad' : 'drive'; };
-function checkAddress() {
-  const address = $('address').value.trim();
-  if (address === checked) return checking;
-  checked = address;
-  place = null;
+const ADDRESS = ['address', 'city', 'zip'];
+const typed = (id) => $(id).value.trim();
+const whole = () => typed('address').length > 2 && !!(typed('city') || typed('zip'));
+const address = () => [typed('address'), typed('city'), `OK ${typed('zip')}`.trim()].filter(Boolean).join(', ');
+function forget() { // drop the last answer, including one still on its way
+  clearTimeout(timer);
+  place = checking = null;
+  checked = '';
+  say('The delivery price is set by distance. Enter your address to see yours.');
+  $('address-clear').hidden = !ADDRESS.some(typed);
   refresh();
-  if (address.length < 5) { say(''); return (checking = null); }
+}
+function checkAddress() {
+  clearTimeout(timer);
+  const asked = address();
+  if (whole() && asked === checked) return checking;
+  forget();
+  if (!whole()) return null;
+  checked = asked;
   say('Checking the drive…');
   return (checking = (async () => {
-    let p = { found: false, fee: null };
+    let p = null;
     try {
-      const r = await fetch('/api/delivery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address }) });
+      const r = await fetch('/api/delivery', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: asked }) });
       if (r.ok) p = await r.json();
     } catch {}
-    if (address !== checked) return; // they typed a different one meanwhile
-    place = p;
-    if (p.out) say(`${p.matched} is outside our delivery area. Please choose pickup.`, true);
-    else if (!p.found) say("We couldn't find that address on the map. You can still order, and Kyle will confirm the delivery price.");
-    else say(`${p.matched}${p.minutes ? `, ${window.CATALOG.drive(p.minutes)}` : ''}. ${p.fee === null ? 'Kyle will confirm the delivery price.' : `Delivery is ${p.fee ? money(p.fee) : 'free'}.`}`);
+    if (asked !== checked) return; // they typed a different one meanwhile
+    place = p || { found: false, fee: null };
+    if (!place.found) checked = ''; // so the same address can be tried again
+    if (!p || p.down) say("We couldn't check that address just now. Please try again in a minute, or choose pickup.", true);
+    else if (p.out) say(`${p.matched} is outside our delivery area. Please try another address or choose pickup.`, true);
+    else if (!p.found) say("We couldn't find that address on the map. Check it, clear it to try another, or choose pickup.", true);
+    else say(`${p.matched}${p.minutes ? `, ${window.CATALOG.drive(p.minutes)}` : ''}. Delivery is ${p.fee ? money(p.fee) : 'free'}.`);
     refresh();
   })());
 }
-$('address').addEventListener('change', checkAddress);
+for (const id of ADDRESS) {
+  // Autofill changes several boxes at once and does not always leave the field, so look it up shortly after the last change.
+  $(id).addEventListener('input', () => { forget(); if (whole() && /^\d{5}/.test(typed('zip'))) timer = setTimeout(checkAddress, 900); });
+  $(id).addEventListener('change', () => { if (address() !== checked && !place) checkAddress(); });
+}
+// Browsers only offer saved addresses for empty boxes, so all three have to be emptied.
+$('address-clear').onclick = () => { for (const id of ADDRESS) $(id).value = ''; forget(); $('address').focus(); };
 
 let last = 0;
 function refresh() {
@@ -100,7 +121,7 @@ function refresh() {
   if (order.total !== last) { total.classList.remove('tick'); void total.offsetWidth; total.classList.add('tick'); last = order.total; }
   $('nudge').textContent = nudge(order);
   const lines = order.lines.map((l) => el('li', `${l.qty} x ${l.name}`));
-  if (lines.length && delivering()) lines.push(el('li', order.delivery ? `Delivery ${money(order.delivery)}` : order.delivery === 0 ? 'Free delivery' : place ? 'Delivery: Kyle will confirm' : 'Delivery: enter your address'));
+  if (lines.length && delivering()) lines.push(el('li', order.delivery ? `Delivery ${money(order.delivery)}` : order.delivery === 0 ? 'Free delivery' : place ? 'Delivery: not available there' : 'Delivery: enter your address'));
   $('lines').replaceChildren(...lines);
 }
 
@@ -111,9 +132,31 @@ function method() {
   refresh();
 }
 form.addEventListener('change', method);
+forget();
+
+// ---------- ready-made first orders, for people who have not ordered on this device ----------
+let ordered = false;
+try { ordered = !!localStorage.getItem('kb_ordered'); } catch {}
+const loaves = ITEMS.filter((i) => i.group === 'loaves' && !i.price), pizza = ITEMS.find((i) => i.group === 'pizza');
+const starts = [];
+if (loaves.length) starts.push(['One loaf to try', { [loaves[0].id]: 1 }, loaves[0].name]);
+if (loaves.length && GROUPS.loaves.bundle) {
+  const five = {};
+  for (let i = 0; i < 5; i++) { const { id } = loaves[i % loaves.length]; five[id] = (five[id] || 0) + 1; }
+  starts.push([loaves.length > 1 ? 'Five loaves, mixed' : 'Five loaves', five, 'Eat one, freeze the rest']);
+}
+if (pizza) starts.push(['Pizza night', { [pizza.id]: 2 }, `Two of the ${pizza.name}`]);
+for (const [title, add, note] of starts) {
+  const b = el('button', null, 'start');
+  b.type = 'button';
+  b.append(el('b', title), el('span', note), el('strong', money(priceOrder(add).total)));
+  b.onclick = () => { for (const [id, n] of Object.entries(add)) qty[id] = Math.min(MAX_EACH, qty[id] + n); refresh(); };
+  $('start-list').append(b);
+}
 
 const wanted = new URLSearchParams(location.search).get('add');
 if (Object.hasOwn(inputs, wanted || '')) qty[wanted] = 1;
+$('starts').hidden = ordered || !starts.length || Object.hasOwn(inputs, wanted || '') || !!location.hash;
 refresh();
 method();
 // These sections are drawn by this script, so the browser could not jump to them on its own.
@@ -134,15 +177,21 @@ form.addEventListener('submit', async (e) => {
   button.disabled = true;
   button.textContent = 'Sending…';
   try {
-    if (delivering()) await checkAddress();
-    const r = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), items: qty, shown: current().total }) });
+    if (delivering()) {
+      if (typed('address') && !whole()) return showError('Please add the city or ZIP code.', 'city');
+      if (!place) await checkAddress();
+    }
+    const r = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), address: typed('address') && address(), items: qty, shown: current().total }) });
     const d = await r.json();
     if (!r.ok) return showError(d.error || 'Something went wrong. Please try again.', d.field);
     $('done-number').textContent = d.number;
     if (d.summary) {
       const when = new Date(d.date + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
-      $('done-summary').textContent = `${d.summary}. ${d.method === 'delivery' ? 'Delivery' : 'Pickup'} on ${when}. ${money(d.total)}${d.delivery === null ? ' plus delivery' : ''}, paid at ${d.method}.`;
+      $('done-summary').textContent = `${d.summary}. ${d.method === 'delivery' ? 'Delivery' : 'Pickup'} on ${when}. ${money(d.total)}, paid at ${d.method}.`;
     }
+    $('done-contact').textContent = `Expect a call, text or email to agree on a time. We have ${typed('phone')} and ${typed('email')}.`;
+    $('done-get').textContent = d.method === 'delivery' ? 'Kyle brings it to your address.' : "Pick it up at Kyle's kitchen on Rustic Rd in Ardmore.";
+    try { localStorage.setItem('kb_ordered', '1'); } catch {}
     form.hidden = $('order-head').hidden = true;
     document.body.classList.remove('ordering');
     $('order-done').hidden = false;

@@ -32,6 +32,7 @@
     <noscript><p class="notice err">Ordering needs JavaScript turned on.</p></noscript>
     <form id="order-form" class="layout" novalidate>
       <div>
+        <section class="starts" id="starts" aria-labelledby="starts-h" hidden><h2 id="starts-h">First time? Start here.</h2><p>Tap one to add it, then change anything below.</p><div id="start-list"></div></section>
         <div id="items"></div>
         <fieldset class="pick">
           <legend class="sr">Pickup{{OR_DELIVERY}}</legend>
@@ -49,7 +50,14 @@
             <div class="field"><label class="f" for="date" id="date-label">Pickup date</label><input id="date" name="date" type="date" required></div>
             <div class="field"><label class="f" for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required></div>
             <div class="field"><label class="f" for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="200" required></div>
-            <div class="field wide" id="address-field" hidden><label class="f" for="address">Delivery address</label><input id="address" name="address" autocomplete="street-address" maxlength="300" placeholder="Street, city, ZIP" aria-describedby="drive"><p class="drive" id="drive" role="status"></p><p class="credit">Drive times use map data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p></div>
+            <div class="field wide" id="address-field" role="group" aria-labelledby="address-title" hidden>
+              <div class="address-head"><strong id="address-title">Delivery address</strong><button type="button" class="link" id="address-clear" hidden>Clear address</button></div>
+              <div class="address">
+                <div><label class="f" for="address">Street</label><input id="address" name="address" autocomplete="address-line1" maxlength="200"></div>
+                <div><label class="f" for="city">City</label><input id="city" name="city" autocomplete="address-level2" maxlength="60"></div>
+                <div><label class="f" for="zip">ZIP</label><input id="zip" name="zip" autocomplete="postal-code" inputmode="numeric" maxlength="10"></div>
+              </div>
+              <p class="drive" id="drive" role="status"></p><p class="credit">Drive times use map data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p></div>
             <div class="field wide"><label class="f" for="notes">Notes (optional)</label><textarea id="notes" name="notes" rows="3" maxlength="1000"></textarea></div>
             <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
           </div>
@@ -73,8 +81,14 @@
       <h1>Order's in.</h1>
       <p>Your order number is <strong id="done-number"></strong>.</p>
       <p id="done-summary"></p>
-      <p>Kyle will contact you to confirm the time.</p>
-      <a class="btn secondary" href="/">Back to the bread board</a>
+      <h2>What happens next</h2>
+      <ol>
+        <li><strong>Kyle contacts you.</strong> <span id="done-contact"></span></li>
+        <li><strong>You get your bread.</strong> <span id="done-get"></span></li>
+        <li><strong>You pay then.</strong> There is nothing to pay online.</li>
+      </ol>
+      <p>Keep your order number. If something changes, <a href="#label">Kyle's phone number is below</a>.</p>
+      <a class="btn secondary" href="/order.html">Place another order</a>
     </div>
 
     <section class="food-label" id="label" aria-labelledby="label-h">
