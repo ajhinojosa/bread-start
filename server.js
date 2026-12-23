@@ -326,6 +326,8 @@ http.createServer(async (req, res) => {
   try {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p === '/healthz') return send(res, 200, 'ok');
+    // One address only: the phone app and its notifications belong to the address they were installed from.
+    if (env.PUBLIC_URL && (req.method === 'GET' || req.method === 'HEAD') && req.headers.host !== new URL(SITE).host) return send(res, 301, '', undefined, { Location: new URL(SITE).origin + req.url });
     if (p === '/api/order' && req.method === 'POST') return await handleOrder(req, res);
     if (p === '/admin/') return send(res, 302, '', undefined, { Location: '/admin' });
     if (p === '/admin' || p.startsWith('/admin/')) return await handleAdmin(req, res, p);

@@ -29,7 +29,7 @@ before(async () => {
   await new Promise((r) => pushMock.listen(0, r));
   const port = 20000 + Math.floor(Math.random() * 20000);
   base = `http://localhost:${port}`;
-  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, DATA_DIR: dir, RESEND_API_KEY: 'k', RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, NODE_TLS_REJECT_UNAUTHORIZED: '0', PRODUCER_INFO: 'Reg <1>' } });
+  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, PUBLIC_URL: base, DATA_DIR: dir, RESEND_API_KEY: 'k', RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, NODE_TLS_REJECT_UNAUTHORIZED: '0', PRODUCER_INFO: 'Reg <1>' } });
   await new Promise((r) => child.stdout.on('data', r));
 });
 after(() => { child.kill(); mock.close(); pushMock.close(); fs.rmSync(dir, { recursive: true }); });
@@ -127,4 +127,10 @@ test('a signed-in phone gets a push for each order, and a dead phone is dropped'
   pushStatus = 410;
   assert.equal((await post('/api/order', good)).status, 200);
   await until(() => devices().length === 0);
+});
+
+test('other addresses redirect to the main one', async () => {
+  const r = await fetch(base.replace('localhost', '127.0.0.1') + '/admin?a=1', { redirect: 'manual' });
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get('location'), base + '/admin?a=1');
 });
