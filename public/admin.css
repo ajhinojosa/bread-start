@@ -1,6 +1,6 @@
 /* Order book. Same tokens as the site, but plain type: Kyle is working here, not browsing. */
 body.portal main { max-width: 860px; margin: 0 auto; padding: 20px 18px 60px; }
-body.portal h1, body.portal h2 { font-family: var(--sans); font-weight: 800; letter-spacing: -0.01em; line-height: 1.2; margin: 0; }
+body.portal h1, body.portal h2 { font-family: var(--sans); font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; margin: 0; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; border-bottom: 2px solid var(--ink); padding-bottom: 12px; margin-bottom: 18px; }
 .bar h1 { font-size: 1.15rem; } .bar .who { margin-left: auto; color: var(--ink-2); font-size: 0.92rem; }
 .portal .notice.err { margin: 0 0 16px; }
