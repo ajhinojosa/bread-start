@@ -20,3 +20,27 @@ article .meta { margin: 10px 0 0; }
 .login { max-width: 380px; margin: 9vh auto 0; }
 .login h1 { font-size: 1.3rem; margin: 14px 0 0; border-top: 2px solid var(--ink); padding-top: 16px; }
 .login label { display: block; font-weight: 700; margin: 16px 0 6px; } .login .btn { width: 100%; margin-top: 22px; } .portal .login .notice { margin: 16px 0 0; }
+.tabs { display: flex; gap: 4px; } .tabs a { padding: 8px 12px; font-weight: 700; color: var(--ink-2); text-decoration: none; border-bottom: 3px solid transparent; } .tabs a:hover { color: var(--ink); } .tabs a[aria-current] { color: var(--ink); border-color: var(--marigold); }
+/* Menu editor */
+.menu-tip { color: var(--ink-2); margin: 0 0 18px; }
+.sect { margin: 0 0 34px; } body.portal .sect > h2 { font-size: 1.25rem; margin-bottom: 12px; }
+.menu-form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.menu-form label, .more label { display: block; font-weight: 600; font-size: 0.86rem; color: var(--ink-2); flex: 1 1 200px; }
+.menu-form .cash { flex: 0 0 104px; } .menu-form input, .more input, .more textarea { display: block; width: 100%; margin-top: 4px; color: var(--ink); }
+.cash span { display: flex; align-items: center; gap: 5px; color: var(--ink); } .cash input { font-weight: 700; font-variant-numeric: tabular-nums; }
+.group-price { background: var(--marigold-wash); border-radius: var(--r); padding: 14px 18px; margin-bottom: 14px; }
+.group-price p, .hint { flex: 1 1 100%; margin: 0; color: var(--ink-2); font-size: 0.88rem; }
+.mi { padding: 14px 18px; } .mi.off { background: transparent; border-style: dashed; } .mi.off .thumb { opacity: 0.4; } .mi.wrong { border: 2px solid var(--chile); }
+.mi .thumb { width: 48px; height: 48px; align-self: center; }
+.mi .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; }
+.check { display: inline-flex !important; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; cursor: pointer; } .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--juniper); }
+.link { background: none; border: 0; padding: 8px 0; min-height: 40px; font: 600 0.93rem var(--sans); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .link.end { margin-left: auto; } .link.warn { color: var(--chile); }
+.more { display: grid; gap: 12px; margin-top: 12px; padding-top: 14px; border-top: 1px dashed var(--line-2); }
+.pics { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; } .pics legend { font-weight: 600; font-size: 0.86rem; color: var(--ink-2); margin-bottom: 4px; padding: 0; }
+.pics button { width: 56px; height: 56px; display: grid; place-items: center; padding: 3px; background: var(--card); border: 1.5px solid var(--line-2); border-radius: var(--r-sm); cursor: pointer; font: 600 0.8rem var(--sans); color: var(--ink); } .pics button[aria-pressed=true] { border: 3px solid var(--chile); }
+.savebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; background: var(--paper); border-top: 2px solid var(--ink); padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); } .savebar p { flex: 1 1 200px; margin: 0; font-weight: 600; } .savebar p.bad { color: var(--chile); } .savebar .btn { min-height: 44px; }
+/* Guide */
+body.portal .guide h2 { font-size: 1.25rem; margin: 34px 0 10px; } body.portal .guide h2:first-child { margin-top: 0; }
+.guide p, .guide li, .guide dd { max-width: 66ch; } .guide li { margin-bottom: 8px; } .guide ul, .guide ol { padding-left: 1.3em; margin: 0 0 12px; }
+.guide dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 20px; margin: 0 0 14px; } .guide dt, .guide dd { margin: 0; padding: 9px 0; border-top: 1px dashed var(--line-2); } .guide dt { font-weight: 700; }
+@media (max-width: 560px) { .savebar p { flex-basis: 100%; } .savebar .btn { flex: 1; } }

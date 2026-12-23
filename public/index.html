@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kyle's Bakes · Sourdough in Ardmore, Oklahoma</title>
-  <meta name="description" content="Sourdough loaves and par-baked pizza doughs, baked at home in Ardmore, Oklahoma. Loaves $10 each or five for $40.">
+  <meta name="description" content="Sourdough loaves and par-baked pizza doughs, baked at home in Ardmore, Oklahoma. {{LOAF_LINE}}">
   <meta name="theme-color" content="#f6f0e6">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/roboto-slab.woff2" as="font" type="font/woff2" crossorigin>
@@ -37,25 +37,21 @@
       </div>
       <figure class="hero-photo rise d2">
         <img src="/img/loaves-800.webp" srcset="/img/loaves-800.webp 800w, /img/loaves-1024.webp 1024w" sizes="(max-width: 960px) 92vw, 540px" alt="A round sourdough loaf ringed with flour and a dark, slashed long loaf cooling on a wire rack" width="800" height="533" fetchpriority="high">
-        <div class="price-sticker" aria-hidden="true"><span class="label">$10 a loaf</span><b>5 for $40</b></div>
+        {{STICKER}}
       </figure>
     </section>
 
     <section class="board rise d4" id="board" aria-labelledby="board-h">
       <h2 id="board-h">The bread board</h2>
-      <p class="sub">Mix any loaves you like to make five.</p>
+      <p class="sub">{{BOARD_SUB}}</p>
       <table class="board-grid">
         <thead><tr><th scope="col">What</th><th scope="col">One</th><th scope="col">Five</th></tr></thead>
         <tbody>
-          <tr><th scope="row"><span class="with-thumb"><img class="thumb" src="/img/item-round.svg" alt="" width="64" height="64"><span><a class="cz" href="/order.html?add=round">Round loaf</a><span class="dish">Deep crust, open crumb</span></span></span></th><td class="p">$10</td><td class="p">$40</td></tr>
-          <tr><th scope="row"><span class="with-thumb"><img class="thumb" src="/img/item-long.svg" alt="" width="64" height="64"><span><a class="cz" href="/order.html?add=long">Long loaf</a><span class="dish">More crust, even slices</span></span></span></th><td class="p">$10</td><td class="p">$40</td></tr>
-          <tr><th scope="row"><span class="with-thumb"><img class="thumb" src="/img/item-sandwich.svg" alt="" width="64" height="64"><span><a class="cz" href="/order.html?add=sandwich">Sandwich loaf</a><span class="dish">Pan baked, softer crust</span></span></span></th><td class="p">$10</td><td class="p">$40</td></tr>
-          <tr><th scope="row"><span class="with-thumb"><img class="thumb" src="/img/item-pizza-12.svg" alt="" width="64" height="64"><span><a class="cz" href="/order.html?add=pizza-12">12" pizza dough</a><span class="dish">Par-baked. Top it and finish it in your oven</span></span></span></th><td class="p">$10</td><td class="p">$40</td></tr>
-          <tr><th scope="row"><span class="with-thumb"><img class="thumb" src="/img/item-pizza-16.svg" alt="" width="64" height="64"><span><a class="cz" href="/order.html?add=pizza-16">16" pizza dough</a><span class="dish">Par-baked. The big one</span></span></span></th><td class="p">$12</td><td class="p">$50</td></tr>
+          {{BOARD}}
         </tbody>
       </table>
       <div class="foot">
-        <span>Want to bake your own? <a href="/order.html#starter">Live sourdough starter</a> from $12 a jar.</span>
+        <span>{{STARTER}}</span>
         <a class="btn gold" href="/order.html">Start an order</a>
       </div>
     </section>
@@ -70,19 +66,19 @@
       <ol class="how three">
         <li><span class="n">1</span><h3>Pick your bread</h3><p>Loaves, pizza doughs, starter, or some of each. The price adds up as you go.</p></li>
         <li><span class="n">2</span><h3>Choose a day</h3><p>Any day from tomorrow on. Kyle contacts you to confirm the time.</p></li>
-        <li><span class="n">3</span><h3>Pay when you get it</h3><p>Nothing to pay online. Settle up at pickup or delivery.</p></li>
+        <li><span class="n">3</span><h3>Pay when you get it</h3><p>Nothing to pay online. Settle up at pickup{{OR_DELIVERY}}.</p></li>
       </ol>
     </section>
 
     <section class="section closer">
-      <div><h2>Five loaves, forty dollars.</h2><p>Eat one tonight and freeze the rest.</p></div>
+      <div><h2>{{CLOSER}}</h2><p>Eat one tonight and freeze the rest.</p></div>
       <a class="btn gold big" href="/order.html">Order bread</a>
     </section>
   </div></main>
   <footer>
     <div class="wrap">
       <div><a class="brand" href="/">Kyle's <span>Bakes</span></a><p>Sourdough loaves and par-baked pizza doughs from Ardmore, Oklahoma.</p></div>
-      <div><span class="label">Getting it</span><p>Pick up in Ardmore, or ask for local delivery. Pay when you get your bread.</p></div>
+      <div><span class="label">Getting it</span><p>Pick up in Ardmore{{OR_ASK}}. Pay when you get your bread.</p></div>
       <div><span class="label">The fine print</span><p>Made at home under Oklahoma's Local Food Freedom Act. <a href="/order.html#label">Ingredients and allergens</a></p></div>
     </div>
   </footer>

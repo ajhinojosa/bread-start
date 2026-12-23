@@ -11,7 +11,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => {
-    const open = all.find((c) => new URL(c.url).pathname.startsWith('/admin'));
+    const open = all.find((c) => new URL(c.url).pathname === '/admin');
     return open ? open.focus() : self.clients.openWindow('/admin');
   }));
 });

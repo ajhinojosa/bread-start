@@ -6,7 +6,7 @@ form.addEventListener('submit', async (e) => {
   let message = "Couldn't reach the server. Try again.";
   try {
     const r = await fetch('/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
-    if (r.ok) return location.replace('/admin');
+    if (r.ok) return location.reload();
     message = (await r.json()).error;
   } catch {}
   error.textContent = message;

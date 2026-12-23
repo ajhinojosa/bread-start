@@ -15,7 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bread-start-'));
 const mails = [];
 const pushes = [];
 let pushStatus = 201;
-let child, pushMock, mock, base, ip = 0;
+let child, geo, pushMock, mock, base, ip = 0;
 const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.now() + 3 * 864e5));
 const good = { items: { round: 3, long: 2, 'starter-4': 1 }, method: 'delivery', date, name: 'Pat Lee', email: 'pat@example.com', phone: '405-555-0100', address: '1 Main St, Edmond', notes: '<b>hi</b>' };
 const post = (url, body, headers = {}) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Real-IP': `10.0.0.${++ip}`, ...headers }, body: JSON.stringify(body) });
@@ -24,15 +24,22 @@ const login = async (user, password) => (await post('/admin/login', { user, pass
 before(async () => {
   mock = http.createServer((q, s) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { mails.push(JSON.parse(b)); s.end('{}'); }); });
   await new Promise((r) => mock.listen(0, r));
+  // Stands in for the address lookup: "near", "mid" and "far" are known, anything else is not.
+  geo = http.createServer((q, s) => {
+    const a = new URL(q.url, 'http://x').searchParams.get('address');
+    const at = a.includes('near') ? [-96.9994, 34.2118] : a.includes('mid') ? [-97.1287, 34.1718] : a.includes('far') ? [-97.5, 35.46] : null;
+    s.end(JSON.stringify({ result: { addressMatches: at && / OK$/.test(a) ? [{ matchedAddress: `${a.split(',')[0]}, ARDMORE, OK, 73401`, coordinates: { x: at[0], y: at[1] } }] : [] } }));
+  });
+  await new Promise((r) => geo.listen(0, r));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem')], { stdio: 'ignore' });
   pushMock = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (q, s) => { q.resume(); q.on('end', () => { pushes.push({ url: q.url, headers: q.headers }); s.writeHead(pushStatus); s.end(); }); });
   await new Promise((r) => pushMock.listen(0, r));
   const port = 20000 + Math.floor(Math.random() * 20000);
   base = `http://localhost:${port}`;
-  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, PUBLIC_URL: base, DATA_DIR: dir, RESEND_API_KEY: 'k', RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, NODE_TLS_REJECT_UNAUTHORIZED: '0', PRODUCER_INFO: 'Reg <1>' } });
+  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, PUBLIC_URL: base, DATA_DIR: dir, RESEND_API_KEY: 'k', GEOCODER_URL: `http://localhost:${geo.address().port}`, RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, NODE_TLS_REJECT_UNAUTHORIZED: '0', PRODUCER_INFO: 'Reg <1>' } });
   await new Promise((r) => child.stdout.on('data', r));
 });
-after(() => { child.kill(); mock.close(); pushMock.close(); fs.rmSync(dir, { recursive: true }); });
+after(() => { child.kill(); mock.close(); geo.close(); pushMock.close(); fs.rmSync(dir, { recursive: true }); });
 
 test('an order is priced by the server, saved, and emailed to both owners and the customer', async () => {
   const r = await post('/api/order', { ...good, total: 1, price: 1 });
@@ -136,7 +143,7 @@ test('other addresses redirect to the main one', async () => {
 });
 
 test('five-for prices apply per group, in any mix', () => {
-  const { priceOrder } = require('../public/catalog.js');
+  const { priceOrder } = require('../public/catalog.js').build(require('../menu.js').DEFAULT);
   const total = (q) => priceOrder(q).total;
   assert.equal(total({ round: 1 }), 10);
   assert.equal(total({ round: 2, long: 2, sandwich: 1 }), 40);
@@ -147,7 +154,7 @@ test('five-for prices apply per group, in any mix', () => {
   assert.equal(total({ 'pizza-16': 6 }), 62);
   assert.equal(total({ 'pizza-12': 3, 'pizza-16': 2 }), 54); // sizes do not combine
   assert.equal(total({ round: 3, 'pizza-12': 2 }), 50); // nor do loaves and pizza
-  assert.deepEqual(priceOrder({ 'pizza-16': 4 }).nearly, { unit: '16" dough', extra: 2 });
+  assert.deepEqual(priceOrder({ 'pizza-16': 4 }).nearly, { unit: '16" pizza dough', extra: 2 });
   assert.deepEqual(priceOrder({ round: 4 }).nearly, { unit: 'loaf', extra: 0 });
   assert.equal(total({ 'starter-8': 5 }), 90);
   assert.equal(priceOrder({ round: 5, 'pizza-16': 5 }).saved, 20);
@@ -158,4 +165,65 @@ test('orders saved before the bakery change still show', async () => {
   const Cookie = await login('aj', 'aj-pass');
   const d = await (await fetch(base + '/admin/api/orders', { headers: { Cookie } })).json();
   assert.equal(d.orders.find((o) => o.id === 'old').summary, '1 x Pro Pack (16 oz)');
+});
+
+test('menu edits reach the pages, the prices and the label, and bad ones are refused', async () => {
+  assert.equal((await fetch(base + '/admin/api/menu')).status, 401);
+  assert.equal((await post('/admin/api/menu', {})).status, 401);
+  const Cookie = await login('kyle', 'kyle-pass');
+  const get = async () => (await (await fetch(base + '/admin/api/menu', { headers: { Cookie } })).json()).menu;
+  const save = (m) => post('/admin/api/menu', m, { Cookie });
+  const page = async (p) => (await fetch(base + p)).text();
+  for (const p of ['/', '/faq.html', '/order.html']) assert.doesNotMatch(await page(p), /\{\{|undefined|null/);
+  const start = await get();
+  const edit = (f) => { const m = structuredClone(start); f(m); return m; };
+  for (const [f, item] of [[(m) => (m.items[3].price = ''), 3], [(m) => (m.items[3].five = 50), 3], [(m) => (m.items[0].name = ' '), 0], [(m) => (m.items[0].contains = 'milk'), 0], [(m) => (m.groups.loaves.price = 'ten')], [(m) => (m.groups.loaves.price = '1.234')], [(m) => (m.groups.pizza.contains = '')], [(m) => (m.delivery.tiers[0].fee = '-5')], [(m) => (m.delivery.tiers[2].fee = '9')]]) {
+    const r = await save(edit(f));
+    assert.equal(r.status, 400, String(f));
+    assert.equal((await r.json()).item, item);
+  }
+  assert.deepEqual(await get(), start);
+
+  const next = edit((m) => {
+    m.groups.loaves.price = '$11'; m.groups.loaves.five = '45.50';
+    m.items[1].on = false;
+    m.items.push({ id: '', group: 'loaves', name: 'Cheddar <loaf>', note: '', pic: 'evil', price: '14', five: '', on: true, ingredients: 'Flour, cheddar', contains: 'wheat, milk' });
+    m.delivery = { ...m.delivery, tiers: [[5, '0'], [10, '4'], [15, '5'], [20, '7.50'], [30, '']].map(([minutes, fee]) => ({ minutes, fee })), freeOver: '50' };
+  });
+  assert.equal((await save(next)).status, 200);
+  assert.equal((await save(next)).status, 409); // an older copy cannot overwrite a newer one
+  const now = await get();
+  assert.equal(now.by, 'Kyle');
+  const cheddar = now.items.at(-1);
+  assert.equal(cheddar.pic, '');
+  const home = await page('/'), order = await page('/order.html');
+  assert.ok(home.includes('5 for $45.50') && home.includes('Cheddar &lt;loaf&gt;') && !home.includes('Long loaf'));
+  assert.ok(order.includes('Contains wheat, milk.') && order.includes('Free on orders of $50 or more.'));
+  assert.ok(!(await page('/menu.js')).includes('Long loaf'));
+  const buy = async (items, more = {}) => { const r = await post('/api/order', { ...good, items, ...more }); return { status: r.status, ...(await r.json()) }; };
+  const ask = async (address) => (await post('/api/delivery', { address })).json();
+  const mid = await ask('1 mid st');
+  assert.ok([15, 20].includes(mid.minutes) && mid.fee === { 15: 5, 20: 7.5 }[mid.minutes]);
+  assert.deepEqual(await ask('1 near st'), { found: true, matched: '1 near st, ARDMORE, OK, 73401', minutes: 5, fee: 0, out: false });
+  assert.deepEqual(await ask('1 lost st'), { found: false, fee: null, out: false });
+  assert.equal((await ask('1 far st')).out, true);
+  assert.equal((await buy({ round: 5 }, { address: '1 mid st' })).total, 45.5 + mid.fee);
+  assert.equal((await buy({ round: 1 }, { address: '1 near st' })).total, 11);
+  const lost = await buy({ round: 1 }, { address: '1 lost st' });
+  assert.deepEqual([lost.total, lost.delivery], [11, null]); // Kyle sets the price
+  assert.equal((await buy({ round: 1 }, { address: '1 far st' })).field, 'address');
+  assert.equal((await buy({ round: 5, [cheddar.id]: 1 }, { address: '1 mid st' })).total, 59.5); // over $50, so delivery is free
+  assert.equal((await buy({ round: 4, [cheddar.id]: 1 }, { method: 'pickup' })).total, 58); // its own price does not join the five
+  assert.equal((await buy({ round: 1 }, { method: 'pickup', shown: 10 })).status, 400); // they saw the old price
+  assert.equal((await buy({ round: 1 }, { method: 'pickup', shown: 11 })).status, 200);
+  assert.equal((await buy({ long: 1 })).status, 400); // off the menu
+
+  for (const p of ['/admin/menu', '/admin/help']) {
+    assert.ok((await page(p)).includes('Sign in'));
+    assert.doesNotMatch(await (await fetch(base + p, { headers: { Cookie } })).text(), /\{\{|undefined|Sign in ·/);
+  }
+  assert.equal((await save({ ...now, delivery: { ...now.delivery, on: false }, items: [] })).status, 200);
+  assert.equal((await buy({ round: 1 })).status, 400);
+  for (const p of ['/', '/faq.html', '/order.html']) assert.doesNotMatch(await page(p), /\{\{|undefined|or delivery|local delivery/i);
+  assert.equal(fs.readFileSync(path.join(dir, 'menu-log.jsonl'), 'utf8').trim().split('\n').length, 2);
 });

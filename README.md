@@ -9,7 +9,7 @@ Orders for sourdough loaves, par-baked pizza doughs and starter in Ardmore, Okla
 
 Orders are saved to `orders.jsonl` in `DATA_DIR` (a Railway volume at `/data`). Sign in at `/admin` as `aj` or `kyle`.
 
-Items and prices are set in `public/catalog.js`, which the server and the order page both read. The home page and FAQ also mention prices in their text.
+Items, prices, ingredients and delivery are edited at `/admin/menu` and saved to `menu.json` in `DATA_DIR` (every saved version is also kept in `menu-log.jsonl`). `menu.js` holds the starting menu and writes prices into the pages where they say `{{NAME}}`. `public/catalog.js` holds the pricing rules, used by both the server and the browser.
 
 The design is Kyle's Catering's system (see DESIGN.md in that repo). Photos in `public/img` are public-domain (CC0) stand-ins from rawpixel until Kyle has his own.
 
@@ -25,3 +25,7 @@ The design is Kyle's Catering's system (see DESIGN.md in that repo). Photos in `
 ## Phone app
 
 Open `/admin` on the phone and add it to the home screen. On iPhone, notifications only work from the home screen app (iOS 16.4 or later): Safari, Share, Add to Home Screen, then open it, sign in, and tap Turn on.
+
+## Delivery prices
+
+`delivery-zones.json` holds the areas a car reaches from the kitchen in 5, 10, 15, 20 and 30 minutes, made once from OpenStreetMap roads. If the kitchen moves, run `node scripts/make-zones.js "street, city, state zip"`. Each customer address is looked up with the free US Census geocoder and matched to a zone in `delivery.js`. If the lookup fails, the order still goes through and Kyle sets the price.

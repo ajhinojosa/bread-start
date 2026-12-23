@@ -58,8 +58,8 @@ function card(o) {
   const due = el('p', `${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${day(o.date)}${late ? ' (past due)' : o.date === today ? ' (today)' : ''}`, late ? 'late' : '');
   const contact = el('p');
   contact.append(link('mailto:' + encodeURIComponent(o.email).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(`Your Kyle's Bakes order ${o.number}`), o.email), ' · ', link('tel:' + o.phone.replace(/[^\d+]/g, ''), o.phone));
-  a.append(head, el('p', `${o.summary} · $${o.total}`, 'what'), due);
-  if (o.address) a.append(link('https://maps.google.com/?q=' + encodeURIComponent(o.address), o.address));
+  a.append(head, el('p', `${o.summary} · ${CATALOG.money(o.total)}${o.delivery ? ` (includes ${CATALOG.money(o.delivery)} delivery)` : o.delivery === null ? ' plus delivery: agree the price with them' : ''}`, 'what'), due);
+  if (o.address) { const where = el('p'); where.append(link('https://maps.google.com/?q=' + encodeURIComponent(o.address), o.address), o.minutes ? ` · ${CATALOG.drive(o.minutes)}` : ''); a.append(where); }
   a.append(contact);
   if (o.notes) a.append(el('p', o.notes, 'notes'));
   const last = o.history.at(-1);

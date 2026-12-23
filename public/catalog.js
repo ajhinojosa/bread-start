@@ -1,45 +1,52 @@
-// What Kyle sells and what it costs. The server and the order page both read this file, so prices cannot disagree.
-// The home page and FAQ also mention prices in their text: update those by hand.
+// Pricing rules, shared by the server, the order page and the menu editor so they cannot disagree.
+// The menu itself (items and prices) is edited at /admin/menu. menu.js holds the starting one.
 (function (root) {
-  const GROUPS = {
-    loaves: { name: 'Sourdough loaves', unit: 'loaf', price: 10, bundle: { count: 5, price: 40 } },
+  // Items without their own price share their group's price, and any mix of them counts toward five.
+  const SECTIONS = {
+    loaves: { name: 'Sourdough loaves', unit: 'loaf', shared: true },
     pizza: { name: 'Par-baked pizza doughs' },
     starter: { name: 'Sourdough starter' },
   };
-  const ITEMS = [
-    { id: 'round', img: '/img/item-round.svg', group: 'loaves', name: 'Round loaf', note: 'The classic country loaf. Deep crust, open crumb.' },
-    { id: 'long', img: '/img/item-long.svg', group: 'loaves', name: 'Long loaf', note: 'More crust, even slices. Good for toast and boards.' },
-    { id: 'sandwich', img: '/img/item-sandwich.svg', group: 'loaves', name: 'Sandwich loaf', note: 'Baked in a pan. Square slices, softer crust.' },
-    { id: 'pizza-12', img: '/img/item-pizza-12.svg', group: 'pizza', name: '12" pizza dough', unit: '12" dough', note: 'Shaped and half baked. Top it, then finish it in your oven.', price: 10, bundle: { count: 5, price: 40 } },
-    { id: 'pizza-16', img: '/img/item-pizza-16.svg', group: 'pizza', name: '16" pizza dough', unit: '16" dough', note: 'The big one. Check that it fits your pan and oven.', price: 12, bundle: { count: 5, price: 50 } },
-    { id: 'starter-4', group: 'starter', name: 'Starter, 4 oz', note: 'Enough to begin your own.', price: 12 },
-    { id: 'starter-8', group: 'starter', name: 'Starter, 8 oz', note: 'Bake sooner, with less building up.', price: 18 },
-    { id: 'starter-16', group: 'starter', name: 'Starter, 16 oz', note: 'For people who bake every week.', price: 30 },
-  ];
+  const PICS = ['round', 'long', 'sandwich', 'pizza-12', 'pizza-16'];
   const MAX_EACH = 30;
+  const DRIVES = [5, 10, 15, 20, 30]; // minutes; matches delivery-zones.json
+  const drive = (m) => (m === DRIVES[0] ? `under ${m} min` : `${DRIVES[DRIVES.indexOf(m) - 1]} to ${m} min`) + ' drive';
+  const cents = (n) => Math.round(n * 100) / 100;
+  const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));
+  const bundle = (five) => (five ? { count: 5, price: five } : undefined);
 
-  // Everything that is priced together. Loaves share one five-for price in any mix; each pizza size has its own.
-  const POOLS = [];
-  for (const [key, g] of Object.entries(GROUPS)) {
-    const items = ITEMS.filter((i) => i.group === key);
-    if (g.price) POOLS.push({ unit: g.unit, price: g.price, bundle: g.bundle, ids: items.map((i) => i.id) });
-    else for (const i of items) POOLS.push({ unit: i.unit, price: i.price, bundle: i.bundle, ids: [i.id] });
-  }
-  const cost = (p, n) => (p.bundle ? Math.floor(n / p.bundle.count) * p.bundle.price + (n % p.bundle.count) * p.price : n * p.price);
-
-  // qty: { itemId: count }
-  function priceOrder(qty) {
-    const lines = ITEMS.filter((i) => qty[i.id] > 0).map((i) => ({ id: i.id, name: i.name, qty: qty[i.id] }));
-    let total = 0, saved = 0, nearly = null;
-    for (const p of POOLS) {
-      const n = p.ids.reduce((sum, id) => sum + (qty[id] || 0), 0);
-      total += cost(p, n);
-      saved += n * p.price - cost(p, n);
-      if (!nearly && p.bundle && n % p.bundle.count === p.bundle.count - 1) nearly = { unit: p.unit, extra: cost(p, n + 1) - cost(p, n) };
+  function build(menu) {
+    const GROUPS = {}, ITEMS = [], pools = [];
+    for (const [key, s] of Object.entries(SECTIONS)) {
+      const items = menu.items.filter((i) => i.group === key && i.on);
+      if (!items.length) continue;
+      const g = menu.groups[key], sharing = items.filter((i) => !i.price);
+      GROUPS[key] = { name: s.name, unit: s.unit, ...(sharing.length ? { price: g.price, bundle: bundle(g.five) } : {}) };
+      if (sharing.length) pools.push({ unit: s.unit, price: g.price, bundle: bundle(g.five), ids: sharing.map((i) => i.id) });
+      for (const i of items) {
+        if (i.price) pools.push({ unit: i.name, price: i.price, bundle: bundle(i.five), ids: [i.id] });
+        ITEMS.push({ id: i.id, group: key, name: i.name, note: i.note, img: i.pic ? `/img/item-${i.pic}.svg` : '', price: i.price || undefined, bundle: i.price ? bundle(i.five) : undefined });
+      }
     }
-    return { lines, total, saved, nearly }; // nearly: one short of a five-for price, and what the last one adds
+    const cost = (p, n) => (p.bundle ? Math.floor(n / p.bundle.count) * p.bundle.price + (n % p.bundle.count) * p.price : n * p.price);
+
+    // qty: { itemId: count }. fee: the delivery price, null when Kyle has yet to set it, 0 for pickup.
+    function priceOrder(qty, fee = 0) {
+      const lines = ITEMS.filter((i) => qty[i.id] > 0).map((i) => ({ id: i.id, name: i.name, qty: qty[i.id] }));
+      let food = 0, saved = 0, nearly = null;
+      for (const p of pools) {
+        const n = p.ids.reduce((sum, id) => sum + (qty[id] || 0), 0);
+        food += cost(p, n);
+        saved += n * p.price - cost(p, n);
+        if (!nearly && p.bundle && n % p.bundle.count === p.bundle.count - 1) nearly = { unit: p.unit, extra: cents(cost(p, n + 1) - cost(p, n)) };
+      }
+      const { freeOver } = menu.delivery;
+      const delivery = !lines.length || (fee && freeOver && cents(food) >= freeOver) ? 0 : fee;
+      return { lines, total: cents(food + (delivery || 0)), delivery, saved: cents(saved), nearly }; // nearly: one short of a five-for price, and what the last one adds
+    }
+    return { GROUPS, ITEMS, MAX_EACH, DELIVERY: menu.delivery, priceOrder, money };
   }
-  const api = { GROUPS, ITEMS, MAX_EACH, priceOrder };
+  const api = { SECTIONS, PICS, MAX_EACH, DRIVES, drive, money, build };
   if (typeof module !== 'undefined') module.exports = api;
   else root.CATALOG = api;
 })(typeof self !== 'undefined' ? self : this);

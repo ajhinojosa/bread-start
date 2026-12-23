@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Order bread · Kyle's Bakes</title>
-  <meta name="description" content="Order sourdough loaves, par-baked pizza doughs and sourdough starter for pickup in Ardmore, Oklahoma, or local delivery.">
+  <meta name="description" content="Order sourdough loaves, par-baked pizza doughs and sourdough starter for pickup in Ardmore, Oklahoma{{OR_LOCAL}}.">
   <meta name="theme-color" content="#f6f0e6">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/roboto-slab.woff2" as="font" type="font/woff2" crossorigin>
@@ -28,17 +28,17 @@
     </div>
   </header>
   <main id="main"><div class="wrap">
-    <div class="page-head" id="order-head"><h1>Order bread</h1><p>Loaves are $10 each or five for $40. Pizza doughs start at $10. Pay when you get them.</p></div>
+    <div class="page-head" id="order-head"><h1>Order bread</h1><p>{{ORDER_LEDE}}</p></div>
     <noscript><p class="notice err">Ordering needs JavaScript turned on.</p></noscript>
     <form id="order-form" class="layout" novalidate>
       <div>
         <div id="items"></div>
         <fieldset class="pick">
-          <legend class="sr">Pickup or delivery</legend>
-          <div class="pick-head"><h2>Pickup or delivery</h2></div>
+          <legend class="sr">Pickup{{OR_DELIVERY}}</legend>
+          <div class="pick-head"><h2>Pickup{{OR_DELIVERY}}</h2></div>
           <div class="opts">
             <label class="opt"><input type="radio" name="method" value="pickup" checked><span><b>Pickup in Ardmore</b><span>At Kyle's kitchen on Rustic Rd</span></span></label>
-            <label class="opt"><input type="radio" name="method" value="delivery"><span><b>Local delivery</b><span>Around Ardmore. Kyle confirms your address is in range.</span></span></label>
+            {{DELIVERY_OPTION}}
           </div>
         </fieldset>
         <fieldset class="pick">
@@ -49,7 +49,7 @@
             <div class="field"><label class="f" for="date" id="date-label">Pickup date</label><input id="date" name="date" type="date" required></div>
             <div class="field"><label class="f" for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required></div>
             <div class="field"><label class="f" for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="200" required></div>
-            <div class="field wide" id="address-field" hidden><label class="f" for="address">Delivery address</label><input id="address" name="address" autocomplete="street-address" maxlength="300"></div>
+            <div class="field wide" id="address-field" hidden><label class="f" for="address">Delivery address</label><input id="address" name="address" autocomplete="street-address" maxlength="300" placeholder="Street, city, ZIP" aria-describedby="drive"><p class="drive" id="drive" role="status"></p><p class="credit">Drive times use map data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p></div>
             <div class="field wide"><label class="f" for="notes">Notes (optional)</label><textarea id="notes" name="notes" rows="3" maxlength="1000"></textarea></div>
             <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
           </div>
@@ -64,7 +64,7 @@
           <p class="nudge" id="nudge"></p>
           <div class="rule"></div>
           <ul id="lines"></ul>
-          <p class="pay">Pay at pickup or delivery.</p>
+          <p class="pay">Pay at pickup{{OR_DELIVERY}}.</p>
         </div>
       </aside>
     </form>
@@ -80,10 +80,8 @@
     <section class="food-label" id="label" aria-labelledby="label-h">
       <h2 id="label-h">What's in it</h2>
       <dl>
-        <dt>Sourdough loaves</dt><dd>Wheat flour, water, sourdough starter (wheat flour, water), salt. <strong>Contains wheat.</strong></dd>
-        <dt>Par-baked pizza dough</dt><dd>Wheat flour, water, sourdough starter (wheat flour, water), salt. <strong>Contains wheat.</strong></dd>
-        <dt>Sourdough starter</dt><dd>Wheat flour, water, live culture. <strong>Contains wheat.</strong></dd>
-        <!--PRODUCER-->
+        {{LABELS}}
+        {{PRODUCER}}
       </dl>
       <p>This product was produced in a facility that is exempt from government licensing and inspection.</p>
     </section>
@@ -91,10 +89,11 @@
   <footer>
     <div class="wrap">
       <div><a class="brand" href="/">Kyle's <span>Bakes</span></a><p>Sourdough loaves and par-baked pizza doughs from Ardmore, Oklahoma.</p></div>
-      <div><span class="label">Getting it</span><p>Pick up in Ardmore, or ask for local delivery. Pay when you get your bread.</p></div>
+      <div><span class="label">Getting it</span><p>Pick up in Ardmore{{OR_ASK}}. Pay when you get your bread.</p></div>
       <div><span class="label">The fine print</span><p>Made at home under Oklahoma's Local Food Freedom Act. <a href="/order.html#label">Ingredients and allergens</a></p></div>
     </div>
   </footer>
+  <script src="/menu.js"></script>
   <script src="/catalog.js"></script>
   <script src="/order.js"></script>
 </body>
