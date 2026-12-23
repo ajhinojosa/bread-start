@@ -108,9 +108,10 @@ function readOrders() {
       const o = orders.get(e.id);
       o.status = e.status;
       o.history.push({ at: e.at, by: e.by, status: e.status });
-    }
+    } else if (e.kind === 'waive' && orders.has(e.id)) orders.get(e.id).waivedBy = e.waived ? e.by : '';
   }
-  return [...orders.values()];
+  // A waived fee comes off the total everywhere, and `waived` keeps what it was so it can be put back.
+  return [...orders.values()].map((o) => (o.waivedBy && o.delivery ? { ...o, waived: o.delivery, delivery: 0, total: Math.round((o.total - o.delivery) * 100) / 100 } : o));
 }
 // First-run steps under Orders. setup.json holds only choices; whether a step is done is worked out from real data where it can be.
 const SETUP = path.join(DATA_DIR, 'setup.json');
@@ -156,7 +157,7 @@ async function parseOrder(d) {
   if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return fail('email', 'Please enter a valid email.');
   const phone = text('phone', 40);
   if (phone.replace(/\D/g, '').length < 10) return fail('phone', 'Please enter a phone number with area code.');
-  const address = d.method === 'delivery' ? text('address', 300) : '';
+  const address = text('address', 300); // optional for pickup
   if (d.method === 'delivery' && address.length < 5) return fail('address', 'Please enter the delivery address.');
   const date = text('date', 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return fail('date', 'Please choose a date.');
@@ -391,6 +392,15 @@ async function handleAdmin(req, res, p) {
     const o = readOrders().find((x) => x.id === d.id);
     if (!o) return json(res, 404, { error: 'That order was not found.' });
     if (o.status !== d.status) append({ kind: 'status', id: o.id, status: d.status, by: ADMINS[user].name, at: new Date().toISOString() });
+    return json(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && p === '/admin/api/waive') { // take the delivery fee off one order, or put it back
+    const d = await readJson(req);
+    if (typeof d?.waived !== 'boolean') return json(res, 400, { error: 'Choose whether to waive the fee.' });
+    const o = readOrders().find((x) => x.id === d.id);
+    if (!o) return json(res, 404, { error: 'That order was not found.' });
+    if (!o.delivery && !o.waived) return json(res, 400, { error: 'That order has no delivery fee.' });
+    if (!!o.waived !== d.waived) append({ kind: 'waive', id: o.id, waived: d.waived, by: ADMINS[user].name, at: new Date().toISOString() });
     return json(res, 200, { ok: true });
   }
   if (req.method === 'GET' && p === '/admin/api/menu') return json(res, 200, { user: ADMINS[user].name, menu: store.menu });

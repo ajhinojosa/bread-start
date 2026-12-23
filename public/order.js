@@ -71,12 +71,13 @@ function forget() { // drop the last answer, including one still on its way
   clearTimeout(timer);
   place = checking = null;
   checked = '';
-  say('The delivery price is set by distance. Enter your address to see yours.');
+  say(delivering() ? 'The delivery price is set by distance. Enter your address to see yours.' : "Not needed for pickup. Add it if you'd like Kyle to have it.");
   $('address-clear').hidden = !ADDRESS.some(typed);
   refresh();
 }
 function checkAddress() {
   clearTimeout(timer);
+  if (!delivering()) return null; // pickup has nothing to price
   const asked = address();
   if (whole() && asked === checked) return checking;
   forget();
@@ -125,9 +126,12 @@ function refresh() {
   $('lines').replaceChildren(...lines);
 }
 
+let before = delivering();
 function method() {
   const delivery = delivering();
-  $('address-field').hidden = !delivery;
+  if (delivery !== before) { before = delivery; forget(); checkAddress(); } // an address typed for pickup gets priced when they switch
+  $('address-title').textContent = delivery ? 'Delivery address' : 'Address (optional)';
+  $('drive-credit').hidden = !delivery;
   $('date-label').textContent = delivery ? 'Delivery date' : 'Pickup date';
   refresh();
 }

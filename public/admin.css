@@ -55,3 +55,4 @@ body.portal .guide h2 { font-size: 1.25rem; margin: 34px 0 10px; } body.portal .
 .coach { background: var(--marigold-wash); border-radius: var(--r-sm); padding: 10px 12px; }
 .empty h2 { font-size: 1.12rem; margin-bottom: 6px !important; } .empty p { margin: 0 auto 14px; }
 @media (max-width: 480px) { .setup details > p, .setup details > .btn, .setup .phone { margin-left: 0; } .setup details > .btn + .btn { margin-left: 0; } }
+article .waive { margin: 2px 0 10px; min-height: 44px; }

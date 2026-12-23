@@ -132,6 +132,36 @@ test('status changes are saved with who made them', async () => {
   assert.equal(o.history[0].by, 'Kyle');
 });
 
+test('a delivery fee can be waived and put back, and pickup can carry an address', async () => {
+  const Cookie = await login('kyle', 'kyle-pass'), ip = { 'X-Real-IP': '7.7.7.7' };
+  const all = async () => (await (await fetch(base + '/admin/api/orders', { headers: { Cookie } })).json()).orders;
+  const waive = async (id, waived, c = Cookie) => (await post('/admin/api/waive', { id, waived }, { Cookie: c })).status;
+  const file = path.join(dir, 'orders.jsonl');
+  const sample = (await all()).find((o) => !o.practice);
+  const fee = { ...sample, id: 'fee-1', number: 'KB-FEE', method: 'delivery', delivery: 12, total: 52 };
+  fs.appendFileSync(file, JSON.stringify({ kind: 'order', order: fee }) + '\n');
+  const get = async (id) => (await all()).find((o) => o.id === id);
+  assert.equal(await waive('fee-1', true, ''), 401);
+  assert.equal(await waive('fee-1', true), 200);
+  assert.equal(await waive('fee-1', true), 200); // twice takes it off once
+  let o = await get('fee-1');
+  assert.deepEqual([o.total, o.delivery, o.waived, o.waivedBy], [40, 0, 12, 'Kyle']);
+  assert.equal(await waive('fee-1', false), 200);
+  o = await get('fee-1');
+  assert.deepEqual([o.total, o.delivery, o.waived], [52, 12, undefined]);
+  assert.equal(await waive('nope', true), 404);
+
+  for (const address of ['', '12 Main St, Ardmore, OK 73401']) {
+    const r = await post('/api/order', { ...good, method: 'pickup', address }, ip);
+    assert.equal(r.status, 200);
+    const { number, delivery } = await r.json();
+    const p = (await all()).find((x) => x.number === number);
+    assert.equal(p.address, address);
+    assert.equal(delivery, 0);
+    assert.equal(await waive(p.id, true), 400);
+  }
+});
+
 test('repeated wrong passwords lock that address out', async () => {
   const h = { 'X-Real-IP': '8.8.8.8' };
   const codes = await Promise.all(Array.from({ length: 14 }, () => post('/admin/login', { user: 'aj', password: 'no' }, h).then((r) => r.status)));
