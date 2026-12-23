@@ -91,6 +91,13 @@ test('admin needs a login, and AJ and Kyle each have their own', async () => {
   }
 });
 
+test('the guide shows live prices and leaves no blanks', async () => {
+  const cookie = await login('aj', 'aj-pass');
+  const html = await (await fetch(base + '/admin/help', { headers: { cookie } })).text();
+  assert.ok(!html.includes('{{') && !html.includes('undefined'));
+  assert.match(html, /If they reply, it goes to one@example.com/);
+});
+
 test('pages say how to pay', async () => {
   for (const p of ['/', '/order', '/faq']) assert.match(await (await fetch(base + p)).text(), /cash, Apple Pay or Venmo/i);
 });

@@ -331,11 +331,14 @@ const PAGES = { '/admin': 'admin.html', '/admin/menu': 'menu.html', '/admin/help
 function guideWords() {
   const devices = readDevices();
   const count = Object.entries(ADMINS).map(([id, a]) => { const n = devices.filter((d) => d.user === id).length; return `${a.name}: ${n || 'no'} ${n === 1 ? 'device' : 'devices'}`; }).join(', ');
-  const priced = store.menu.delivery.tiers.some((t) => t.fee !== null);
+  const { tiers, freeOver } = store.menu.delivery;
+  const priced = tiers.filter((t) => t.fee !== null);
+  const prices = priced.map((t) => `${t.fee ? money(t.fee) : 'free'} within ${t.minutes} minutes`).join(', ');
   return {
     MAIL_NOW: !mailReady ? '<strong>Off.</strong> Nobody gets emails yet, so contact each customer yourself.' : mailError ? '<strong>Failing.</strong> The last email did not send. Tell AJ.' : `<strong>On.</strong> Order emails go to ${esc(NOTIFY_TO.join(' and '))}, and the customer gets a confirmation.`,
     PUSH_NOW: !pushReady ? '<strong>Off.</strong>' : `<strong>${devices.length ? 'On' : 'Ready, but no device has them turned on'}.</strong> ${count}.`,
-    DELIVERY_NOW: !store.menu.delivery.on ? '<strong>Off.</strong> Customers can only choose pickup.' : priced ? '<strong>On.</strong> Priced by drive time.' : '<strong>Not offered yet.</strong> Enter delivery prices under Menu, and customers can choose it.',
+    DELIVERY_NOW: !store.menu.delivery.on ? '<strong>Off.</strong> Customers can only choose pickup.' : priced.length ? `<strong>On.</strong> ${prices[0].toUpperCase() + prices.slice(1)}.${freeOver ? ` Free on orders of ${money(freeOver)} or more.` : ''}` : '<strong>Not offered yet.</strong> Enter delivery prices under Menu, and customers can choose it.',
+    REPLIES_TO: esc(NOTIFY_TO[0] || 'you'),
   };
 }
 
