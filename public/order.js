@@ -24,7 +24,7 @@ for (const [key, g] of Object.entries(GROUPS)) {
     const row = el('div', null, 'item');
     const words = el('div');
     const name = el('h3', item.name);
-    if (item.price) name.append(el('b', '$' + item.price));
+    if (item.price) name.append(el('b', `$${item.price}${item.bundle ? `, ${item.bundle.count} for $${item.bundle.price}` : ''}`));
     words.append(name, el('p', item.note));
     const step = el('div', null, 'stepper');
     const less = el('button', '−'), more = el('button', '+'), input = el('input');
@@ -47,11 +47,9 @@ for (const [key, g] of Object.entries(GROUPS)) {
 }
 
 // One short line about the best deal within reach.
-function nudge({ counts, saved, total }) {
+function nudge({ nearly, saved, total }) {
   if (!total) return 'Add something to get started.';
-  for (const [key, g] of Object.entries(GROUPS)) {
-    if (g.bundle && counts[key] % g.bundle.count === g.bundle.count - 1) return `Add one more ${g.unit} at no extra cost.`;
-  }
+  if (nearly) return nearly.extra ? `Add a fifth ${nearly.unit} for just $${nearly.extra}.` : `Add a fifth ${nearly.unit} at no extra cost.`;
   return saved ? `You save $${saved} with the five-for price.` : '';
 }
 

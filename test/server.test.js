@@ -49,7 +49,7 @@ test('an order is priced by the server, saved, and emailed to both owners and th
 });
 
 test('bad orders are refused with the field that is wrong', async () => {
-  for (const [field, value] of [['items', {}], ['items', null], ['items', { constructor: 1 }], ['items', { round: 1.5 }], ['items', { round: -1, long: 5 }], ['items', { round: 31 }], ['method', 'mail'], ['name', ' '], ['email', 'nope'], ['email', 'a@b.co,c@d.co'], ['phone', '123'], ['address', ''], ['date', '2020-01-01'], ['date', '2027-02-31'], ['date', '']]) {
+  for (const [field, value] of [['items', {}], ['items', null], ['items', { constructor: 1 }], ['items', { round: 1.5 }], ['items', { round: -1, long: 5 }], ['items', { round: 31 }], ['items', { round: 1, pizza: 2 }], ['method', 'mail'], ['name', ' '], ['email', 'nope'], ['email', 'a@b.co,c@d.co'], ['phone', '123'], ['address', ''], ['date', '2020-01-01'], ['date', '2027-02-31'], ['date', '']]) {
     const r = await post('/api/order', { ...good, [field]: value });
     assert.equal(r.status, 400, field);
     assert.equal((await r.json()).field, field);
@@ -141,10 +141,16 @@ test('five-for prices apply per group, in any mix', () => {
   assert.equal(total({ round: 1 }), 10);
   assert.equal(total({ round: 2, long: 2, sandwich: 1 }), 40);
   assert.equal(total({ round: 7 }), 60);
-  assert.equal(total({ pizza: 5 }), 40);
-  assert.equal(total({ round: 3, pizza: 2 }), 50); // groups do not combine
+  assert.equal(total({ 'pizza-12': 1 }), 10);
+  assert.equal(total({ 'pizza-12': 5 }), 40);
+  assert.equal(total({ 'pizza-16': 1 }), 12);
+  assert.equal(total({ 'pizza-16': 6 }), 62);
+  assert.equal(total({ 'pizza-12': 3, 'pizza-16': 2 }), 54); // sizes do not combine
+  assert.equal(total({ round: 3, 'pizza-12': 2 }), 50); // nor do loaves and pizza
+  assert.deepEqual(priceOrder({ 'pizza-16': 4 }).nearly, { unit: '16" dough', extra: 2 });
+  assert.deepEqual(priceOrder({ round: 4 }).nearly, { unit: 'loaf', extra: 0 });
   assert.equal(total({ 'starter-8': 5 }), 90);
-  assert.equal(priceOrder({ round: 5, pizza: 5 }).saved, 20);
+  assert.equal(priceOrder({ round: 5, 'pizza-16': 5 }).saved, 20);
 });
 
 test('orders saved before the bakery change still show', async () => {

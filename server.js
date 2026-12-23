@@ -121,6 +121,8 @@ function parseOrder(d) {
     if (!Number.isInteger(n) || n < 0 || n > MAX_EACH) return fail('items', `Please choose up to ${MAX_EACH} of each item.`);
     qty[id] = n;
   }
+  // An item we no longer sell means a stale page: say so instead of quietly dropping it from the order.
+  if (Object.keys(picked).some((id) => !Object.hasOwn(qty, id))) return fail('items', 'Our menu just changed. Please refresh the page and order again.');
   const { lines, total } = priceOrder(qty);
   if (!lines.length) return fail('items', 'Please add something to your order.');
   if (!['delivery', 'pickup'].includes(d.method)) return fail('method', 'Please choose delivery or pickup.');
