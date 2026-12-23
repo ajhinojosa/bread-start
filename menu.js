@@ -30,6 +30,8 @@ const DEFAULT = {
 function open(dir) {
   const file = path.join(dir, 'menu.json');
   let menu = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : DEFAULT;
+  // A menu saved before a drive time was added gets it with no price, so nothing changes until someone enters one.
+  menu = { ...menu, delivery: { ...menu.delivery, tiers: DRIVES.map((minutes) => menu.delivery.tiers.find((t) => t.minutes === minutes) || { minutes, fee: null }) } };
   let shop = build(menu);
   return {
     get menu() { return menu; },
@@ -130,7 +132,7 @@ function words(menu, producer) {
     FIVE_FAQ: [loaf?.bundle && `Any five loaves are ${money(loaf.bundle.price)}, in any mix of shapes.`, ...pizza.filter((i) => i.bundle).map((i) => `${esc(i.name)}: ${money(i.price)} each, five for ${money(i.bundle.price)}.`), 'Any other mix is priced one at a time, and the order page adds it up for you.'].filter(Boolean).join(' '),
     LABELS: labels.join('\n        '),
     PRODUCER: producer ? `<dt>Produced by</dt><dd>${esc(producer)}</dd>` : '',
-    DELIVERY_OPTION: d.on ? `<label class="opt"><input type="radio" name="method" value="delivery"><span><b>Local delivery</b><span>${esc([d.area && dot(d.area), cost, free].filter(Boolean).join(' '))}</span></span></label>` : '',
+    DELIVERY_OPTION: d.on ? `<label class="opt"><input type="radio" name="method" value="delivery"><span><b>Local delivery</b><span>${esc([d.area && dot(d.area), 'Price calculated by address below.'].filter(Boolean).join(' '))}</span></span></label>` : '',
     OR_DELIVERY: d.on ? ' or delivery' : '',
     OR_LOCAL: d.on ? ', or local delivery' : '',
     OR_ASK: d.on ? ', or get local delivery' : '',

@@ -1,12 +1,13 @@
 """Makes addresses.txt.gz: every known address within 100 miles of the kitchen, for the order page's address box.
 
 Run after make-zones.js if the kitchen moves, or once a year for new houses:
-  uv run --no-project --with duckdb python scripts/make-addresses.py [overture-release]
+  uv run --no-project --with duckdb --with numpy python scripts/make-addresses.py [overture-release]
 Source: US National Address Database (public domain), published by Overture Maps.
 One line per street, town and zone: street|town|state|zip|d<minutes> or m<miles>|numbers, each number written as the gap from the one before.
 """
 import collections, gzip, json, math, pathlib, re, sys
 import duckdb
+import numpy as np
 
 RELEASE = sys.argv[1] if len(sys.argv) > 1 else '2026-12-16.0'
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -19,33 +20,29 @@ KX, KY = 69.17 * math.cos(math.radians(LAT)), 69.0
 far = [max(abs(p[i] - c) for z in ZONES for part in z['parts'] for r in part for p in r) + 0.01 for i, c in ((0, LON), (1, LAT))]
 
 
-def inside(parts, x, y):  # same rule as delivery.js
-    for rings in parts:
-        odd = False
-        for r in rings:
-            j = len(r) - 1
-            for i in range(len(r)):
-                (xi, yi), (xj, yj) = r[i], r[j]
-                if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
-                    odd = not odd
-                j = i
-        if odd:
-            return True
-    return False
+def zone(x, y):  # smallest zone holding each point, or 0: the even-odd rule from delivery.js, for many points at once
+    out = np.zeros(len(x), int)
+    for z in ZONES:
+        for rings in z['parts']:
+            odd = np.zeros(len(x), bool)
+            for r in rings:
+                for (xi, yi), (xj, yj) in zip(r, [r[-1], *r[:-1]]):
+                    if yi == yj:
+                        continue
+                    lo, hi = np.searchsorted(y, (min(yi, yj), max(yi, yj)))  # y is sorted, so only points level with this edge matter
+                    odd[lo:hi] ^= x[lo:hi] < (xj - xi) * (y[lo:hi] - yi) / (yj - yi) + xi
+            out[odd & (out == 0)] = z['minutes']
+    return out
 
 
-def zone(x, y):
-    return next((z['minutes'] for z in ZONES if inside(z['parts'], x, y)), None)
-
-
-def minutes(x, y):
-    if abs(x - LON) > far[0] or abs(y - LAT) > far[1]:
-        return None
-    here = zone(x, y)
-    if here:
-        return here
-    near = [zone(x + 0.0043 * math.cos(i * math.pi / 4), y + 0.0036 * math.sin(i * math.pi / 4)) for i in range(8)]
-    return min((n for n in near if n), default=None)
+def minutes(points):
+    pts = np.array(sorted(points, key=lambda p: p[1]))
+    x, y = pts[:, 0], pts[:, 1]
+    got = zone(x, y)
+    near = np.array([zone(x + 0.0043 * math.cos(i * math.pi / 4), y + 0.0036 * math.sin(i * math.pi / 4)) for i in range(8)])
+    near = np.where(near == 0, 999, near).min(axis=0)
+    got = np.where(got == 0, near, got)
+    return {(px, py): int(m) for px, py, m in zip(x.tolist(), y.tolist(), got) if m != 999}
 
 
 def title(s):
@@ -74,6 +71,7 @@ towns = collections.defaultdict(collections.Counter)
 for _, _, city, _, _, zip_, _, _ in rows:
     if city and zip_ and not city.isdigit():
         towns[zip_][title(city)] += 1
+reach = minutes({(r[6], r[7]) for r in rows if abs(r[6] - LON) < far[0] and abs(r[7] - LAT) < far[1]})
 groups = {}
 for number, street, city, level, state, zip_, x, y in ((r[0], r[1], r[2], r[4], r[3], r[5], r[6], r[7]) for r in rows):
     m = re.match(r'^(\d{1,6})\b', number or '')
@@ -88,7 +86,7 @@ for number, street, city, level, state, zip_, x, y in ((r[0], r[1], r[2], r[4], 
         town = title(level)
     if not town and not zip_:
         continue
-    d = minutes(x, y)
+    d = reach.get((x, y))
     key = (title(street), town, state, zip_)
     n, best = int(m[1]), groups.setdefault(key, {})
     rank = (0, d) if d else (1, int(miles) // 5 * 5)

@@ -18,11 +18,14 @@ const rows = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'addresses.txt
   const road = words(street).join(' ');
   return { street, road: ` ${road} `, all: ` ${road} ${words(town).join(' ')} ${state.toLowerCase()} ${zip} `, place: `${town ? town + ', ' : ''}${state}${zip ? ' ' + zip : ''}`, minutes: d[0] === 'd' ? Number(d.slice(1)) : null, miles: d[0] === 'm' ? Number(d.slice(1)) : 0, gaps };
 });
-function has(row, number) {
-  let n = 0;
-  for (const g of row.gaps.split(' ')) { n += Number(g); if (n >= number) return n === number; }
-  return false;
+rows.sort((a, b) => (a.minutes ?? 100 + a.miles) - (b.minutes ?? 100 + b.miles));
+// How far this number is from the closest one we know on the street: 0 when it is listed.
+function gap(row, number) {
+  let n = 0, best = Infinity;
+  for (const g of row.gaps.split(' ')) { n += Number(g); best = Math.min(best, Math.abs(n - number)); if (n >= number) break; }
+  return best;
 }
+const BLOCK = 100; // a missing number this close to a known one is offered too, since the data has holes
 
 // "Apt 4", "Unit B", "#12": kept as typed and put back into each suggestion.
 const UNIT = /(?:^|[\s,])(?:(apt|apartment|unit|suite|ste|lot|trailer)\.?\s*#?\s*|#\s*)([a-z0-9-]{1,8})(?=$|[\s,])/i;
@@ -33,30 +36,41 @@ function split(text) {
   return { unit: ` ${{ apartment: 'Apt', suite: 'Ste' }[kind] || kind[0].toUpperCase() + kind.slice(1)} ${m[2].toUpperCase()}`, rest: text.replace(m[0], ' ') };
 }
 
-function suggest(text, limit = 6) {
+function suggest(text, limit = 20) {
   const { unit, rest } = split(String(text).slice(0, 200));
   const m = rest.trim().match(/^(\d{1,6})\s+(.+)$/);
   if (!m) return [];
   const number = Number(m[1]), asked = words(m[2]);
-  // The word still being typed may be the start of anything, so it is only loose once it is a whole loose word.
-  const need = asked.filter((w) => !LOOSE.has(w)), extra = asked.filter((w) => LOOSE.has(w));
-  if (!need.length || need[0].length < (/^\d/.test(need[0]) || asked.length > 1 ? 1 : 2)) return [];
-  const sides = asked.filter((w) => SIDES.includes(w));
-  // A lone letter is a whole street name (A Street) unless it is still being typed.
-  const fits = (r, w) => r.all.includes(' ' + w + (w.length === 1 && w !== asked.at(-1) ? ' ' : ''));
-  const wrongSide = (r) => sides.length && !sides.some((w) => r.all.includes(` ${w} `)) && SIDES.some((w) => r.road.includes(` ${w} `));
-  const found = [];
+  if (!number || !asked.length) return [];
+  // The last word may be half typed, so it can also be the start of anything: "w" is West, or Washington.
+  const typing = /[a-z0-9]$/i.test(rest) ? m[2].toLowerCase().replace(/['’.]/g, '').split(/[^a-z0-9]+/).filter(Boolean).at(-1) : '';
+  const before = typing ? asked.slice(0, -1) : asked, last = typing && asked.at(-1);
+  const need = before.filter((w) => !LOOSE.has(w)), extra = asked.filter((w) => LOOSE.has(w));
+  const sides = extra.filter((w) => SIDES.includes(w));
+  const starts = (r, w) => r.all.includes(' ' + w);
+  const whole = (r, w) => r.all.includes(` ${w} `);
+  // Words before the last are finished, but people shorten them, so a longer one may be a start. A lone letter is a whole name (A Street).
+  const fits = (r, w) => (w.length === 1 ? whole(r, w) : starts(r, w));
+  const wrongSide = (r) => sides.length && !sides.some((w) => whole(r, w)) && SIDES.some((w) => r.road.includes(` ${w} `));
+  const key = need[0] || (last && !LOOSE.has(last) ? last : '');
+  const found = new Map();
   for (const r of rows) {
-    if (!need.every((w) => fits(r, w)) || wrongSide(r) || !r.road.includes(' ' + need[0]) || !has(r, number)) continue;
-    const score = need.reduce((n, w) => n + (r.all.includes(` ${w} `) ? 3 : 0), r.road.startsWith(` ${need[0]}`) ? 1 : 0) + extra.reduce((n, w) => n + (r.all.includes(` ${w} `) ? 2 : -1), 0);
-    found.push({ r, score: score + (r.minutes ? 2 : r.miles <= 35 ? 1 : 0) }); // nearby wins unless they name another town
+    if (key ? !r.road.includes(' ' + key) : !(r.road.includes(' ' + typing) || asked.some((w) => r.road.includes(` ${w} `)))) continue;
+    if (!need.every((w) => fits(r, w)) || (last && !starts(r, typing) && !starts(r, last) && !LOOSE.has(last)) || (wrongSide(r) && !(typing && sides.length === 1 && sides[0] === last && starts(r, typing) && typing !== last))) continue;
+    const off = gap(r, number);
+    if (off > BLOCK) continue;
+    const label = `${number} ${r.street}${unit}, ${r.place}`, seen = found.get(label);
+    if (seen && seen.off <= off) continue; // a street can cross drive times: go by the closest known number
+    const name = r.road.trim().split(' ').filter((w) => !SIDES.includes(w)).join(' ');
+    const score = asked.reduce((n, w) => n + (whole(r, w) ? (LOOSE.has(w) ? 2 : 3) : 0), 0) + (key && name.startsWith(key) ? 1 : 0) + (r.minutes ? 2 : r.miles <= 35 ? 1 : 0) - (off ? 1 : 0);
+    found.set(label, { label, minutes: r.minutes, off, score });
+    if (found.size >= 400) break; // nearest first, so a vague start still shows the closest
   }
-  found.sort((a, b) => b.score - a.score || (a.r.minutes ?? 100 + a.r.miles) - (b.r.minutes ?? 100 + b.r.miles));
-  return found.slice(0, limit).map(({ r }) => ({ label: `${number} ${r.street}${unit}, ${r.place}`, minutes: r.minutes }));
+  return [...found.values()].sort((a, b) => b.score - a.score).slice(0, limit).map(({ label, minutes }) => ({ label, minutes }));
 }
 // The answer for an address picked from the list, or null when it was typed some other way.
 function known(text) {
   const want = String(text).trim().toLowerCase();
-  return suggest(text, 50).find((s) => s.label.toLowerCase() === want) || null;
+  return suggest(text, 400).find((s) => s.label.toLowerCase() === want) || null;
 }
 module.exports = { suggest, known };

@@ -169,6 +169,14 @@ test('typing an address suggests real ones, and far ones are turned down for del
   assert.equal((await find('1200 Sam Noble Pkwy apt 4'))[0], near.replace(',', ' Apt 4,'));
   assert.ok((await find('100 w main st davis')).includes(far));
   assert.ok((await find('23 s washington')).every((a) => !a.includes('North')));
+  const sulphur = '201 West 12th Street, Sulphur, OK 73086'; // the data has this street but not this number
+  for (const q of ['201 w 12', '201 W 12th St, Sulphur, OK', sulphur]) assert.equal((await find(q))[0], sulphur);
+  assert.ok((await find('201 w')).length > 5);
+  const { quote } = require('../delivery.js');
+  const place = { found: true, minutes: (await (await post('/api/delivery', { address: sulphur })).json()).minutes };
+  assert.equal(place.minutes, 45);
+  assert.equal(quote(place, [{ minutes: 30, fee: 20 }, { minutes: 45, fee: null }]).out, true);
+  assert.equal(quote(place, [{ minutes: 30, fee: 20 }, { minutes: 45, fee: 25 }]).fee, 25);
   for (const q of ['', '23', 'main', 5, null, '((((']) assert.deepEqual(await find(q), []);
   assert.equal((await post('/api/address', { q: '1 '.repeat(5000) })).status, 200);
   const ask = async (address) => (await post('/api/delivery', { address })).json();
@@ -250,7 +258,8 @@ test('five-for prices apply per group, in any mix', () => {
 test('delivery is not offered until it has prices, and the price list shows before an address', () => {
   const { DEFAULT, words } = require('../menu.js');
   assert.equal(words(DEFAULT, '').DELIVERY_OPTION, '');
-  assert.match(words(seed, '').DELIVERY_OPTION, /set by distance: free within 5 minutes/);
+  assert.match(words(seed, '').DELIVERY_OPTION, /Price calculated by address below\./);
+  assert.match(words(seed, '').DELIVERY_FAQ, /set by distance: free within 5 minutes/);
 });
 
 test('orders saved before the bakery change still show', async () => {
@@ -313,7 +322,7 @@ test('menu edits reach the pages, the prices and the label, and bad ones are ref
   assert.equal(cheddar.pic, '');
   const home = await page('/'), order = await page('/order');
   assert.ok(home.includes('5 for $45.50') && home.includes('Cheddar &lt;loaf&gt;') && !home.includes('Long loaf'));
-  assert.ok(order.includes('Contains wheat, milk.') && order.includes('Free on orders of $50 or more.'));
+  assert.ok(order.includes('Contains wheat, milk.') && (await page('/faq')).includes('Free on orders of $50 or more.'));
   assert.ok(!(await page('/menu.js')).includes('Long loaf'));
   const buy = async (items, more = {}) => { const r = await post('/api/order', { ...good, items, ...more }); return { status: r.status, ...(await r.json()) }; };
   const ask = async (address) => (await post('/api/delivery', { address })).json();

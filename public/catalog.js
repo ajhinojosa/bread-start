@@ -9,7 +9,7 @@
   };
   const PICS = ['round', 'long', 'sandwich', 'pizza-12', 'pizza-16'];
   const MAX_EACH = 30;
-  const DRIVES = [5, 10, 15, 20, 30]; // minutes; matches delivery-zones.json
+  const DRIVES = [5, 10, 15, 20, 30, 45]; // minutes; matches delivery-zones.json
   const drive = (m) => (m === DRIVES[0] ? `under ${m} min` : `${DRIVES[DRIVES.indexOf(m) - 1]} to ${m} min`) + ' drive';
   const cents = (n) => Math.round(n * 100) / 100;
   const money = (n) => '$' + (Number.isInteger(n) ? n : n.toFixed(2));

@@ -106,7 +106,7 @@ function draw() {
   const d = draft.delivery, box = el('section', null, 'sect'), form = el('div', null, 'group-price menu-form');
   form.append(check('Offer delivery', d), el('p', 'Price by driving time from the kitchen. Customers see theirs when they enter an address.'),
     ...d.tiers.map((t) => field(`Within ${t.minutes} min`, t, 'fee', { cash: true })),
-    el('p', 'Use 0 for free. Leave the longest drives blank if you do not go that far. If all five are blank, customers can only choose pickup.'),
+    el('p', 'Use 0 for free. Leave the longest drives blank if you do not go that far. If all are blank, customers can only choose pickup.'),
     field('Free over', d, 'freeOver', { cash: true }), field('Where you deliver', d, 'area', { max: 160 }));
   box.id = 'delivery';
   box.append(el('h2', 'Delivery'), form);
