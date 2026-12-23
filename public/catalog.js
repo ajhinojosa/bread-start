@@ -7,11 +7,11 @@
     starter: { name: 'Sourdough starter' },
   };
   const ITEMS = [
-    { id: 'round', group: 'loaves', name: 'Round loaf', note: 'The classic country loaf. Deep crust, open crumb.' },
-    { id: 'long', group: 'loaves', name: 'Long loaf', note: 'More crust, even slices. Good for toast and boards.' },
-    { id: 'sandwich', group: 'loaves', name: 'Sandwich loaf', note: 'Baked in a pan. Square slices, softer crust.' },
-    { id: 'pizza-12', group: 'pizza', name: '12" pizza dough', unit: '12" dough', note: 'Shaped and half baked. Top it, then finish it in your oven.', price: 10, bundle: { count: 5, price: 40 } },
-    { id: 'pizza-16', group: 'pizza', name: '16" pizza dough', unit: '16" dough', note: 'The big one. Check that it fits your pan and oven.', price: 12, bundle: { count: 5, price: 50 } },
+    { id: 'round', img: '/img/item-round.svg', group: 'loaves', name: 'Round loaf', note: 'The classic country loaf. Deep crust, open crumb.' },
+    { id: 'long', img: '/img/item-long.svg', group: 'loaves', name: 'Long loaf', note: 'More crust, even slices. Good for toast and boards.' },
+    { id: 'sandwich', img: '/img/item-sandwich.svg', group: 'loaves', name: 'Sandwich loaf', note: 'Baked in a pan. Square slices, softer crust.' },
+    { id: 'pizza-12', img: '/img/item-pizza-12.svg', group: 'pizza', name: '12" pizza dough', unit: '12" dough', note: 'Shaped and half baked. Top it, then finish it in your oven.', price: 10, bundle: { count: 5, price: 40 } },
+    { id: 'pizza-16', img: '/img/item-pizza-16.svg', group: 'pizza', name: '16" pizza dough', unit: '16" dough', note: 'The big one. Check that it fits your pan and oven.', price: 12, bundle: { count: 5, price: 50 } },
     { id: 'starter-4', group: 'starter', name: 'Starter, 4 oz', note: 'Enough to begin your own.', price: 12 },
     { id: 'starter-8', group: 'starter', name: 'Starter, 8 oz', note: 'Bake sooner, with less building up.', price: 18 },
     { id: 'starter-16', group: 'starter', name: 'Starter, 16 oz', note: 'For people who bake every week.', price: 30 },

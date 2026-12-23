@@ -156,7 +156,7 @@ footer .label { color: var(--marigold); }
 .board-grid { width: 100%; border-collapse: collapse; }
 .board-grid th { font: 700 0.74rem/1.2 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--marigold); text-align: right; padding: 0 0 12px 12px; white-space: nowrap; }
 .board-grid th:first-child { text-align: left; padding-left: 0; }
-.board-grid td { padding: 16px 0 16px 12px; border-top: 1px dashed oklch(from var(--on-board) l c h / 0.22); vertical-align: baseline; }
+.board-grid td { padding: 16px 0 16px 12px; border-top: 1px dashed oklch(from var(--on-board) l c h / 0.22); vertical-align: middle; }
 .board-grid td:first-child { padding-left: 0; }
 .board-grid .cz { font: 650 clamp(1.3rem, 2.4vw, 1.75rem)/1.05 var(--display); display: block; text-decoration: none; }
 .board-grid .cz:hover { color: var(--marigold); }
@@ -249,6 +249,10 @@ textarea { min-height: 96px; }
 .pick-head .deal { font: 650 1.22rem/1.2 var(--display); color: var(--chile); margin: 0; }
 .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 16px 0; border-bottom: 1px dashed var(--line-2); }
 .item h3 { margin: 0 0 4px; }
+.item.has-thumb { grid-template-columns: auto minmax(0, 1fr) auto; }
+.thumb { display: block; flex: none; width: 64px; height: 64px; }
+.with-thumb { display: flex; align-items: center; gap: 18px; }
+@media (max-width: 560px) { .thumb { width: 48px; height: 48px; } .with-thumb { gap: 12px; } .item.has-thumb { column-gap: 12px; } }
 .item p { margin: 0; color: var(--ink-2); font-size: 0.94rem; }
 .item h3 b { font-weight: 650; color: var(--chile); margin-left: 8px; }
 .stepper { display: flex; }

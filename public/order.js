@@ -23,6 +23,7 @@ for (const [key, g] of Object.entries(GROUPS)) {
   for (const item of ITEMS.filter((i) => i.group === key)) {
     const row = el('div', null, 'item');
     const words = el('div');
+    if (item.img) { row.classList.add('has-thumb'); row.append(Object.assign(el('img', null, 'thumb'), { src: item.img, alt: '', width: 64, height: 64 })); }
     const name = el('h3', item.name);
     if (item.price) name.append(el('b', `$${item.price}${item.bundle ? `, ${item.bundle.count} for $${item.bundle.price}` : ''}`));
     words.append(name, el('p', item.note));
