@@ -1,10 +1,11 @@
-// Bread Start: static site, order intake, and the /admin order book. One dependency: web-push.
+// Kyle's Bakes: static site, order intake, and the /admin order book. One dependency: web-push.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const webpushModule = require('web-push');
 const webpush = webpushModule.default || webpushModule;
+const { ITEMS, MAX_EACH, priceOrder } = require('./public/catalog.js'); // prices are set there
 
 const env = process.env;
 const PORT = env.PORT || 8080;
@@ -27,22 +28,15 @@ const mailReady = !!(RESEND_API_KEY && MAIL_FROM && NOTIFY_TO.length);
 const VAPID_PUBLIC_KEY = env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = env.VAPID_PRIVATE_KEY || '';
 const pushReady = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
-if (pushReady) webpush.setVapidDetails(env.VAPID_SUBJECT || 'https://bread-start-production.up.railway.app', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+if (pushReady) webpush.setVapidDetails(env.VAPID_SUBJECT || 'https://kylesbakes.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 const SESSION_SECRET = env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const ADMINS = { aj: { name: 'AJ', password: env.ADMIN_AJ_PASSWORD || '' }, kyle: { name: 'Kyle', password: env.ADMIN_KYLE_PASSWORD || '' } };
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Prices live here. The browser only sends a size and a count, never a price.
-const SIZES = {
-  small: { name: 'Starter Kit', amount: '4 oz', price: 12 },
-  medium: { name: "Baker's Choice", amount: '8 oz', price: 18 },
-  large: { name: 'Pro Pack', amount: '16 oz', price: 30 },
-};
 const STATUSES = ['new', 'confirmed', 'ready', 'done', 'canceled'];
-const MAX_COUNT = 10;
 const MAX_DAYS_OUT = 90;
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -106,7 +100,7 @@ function readOrders() {
     if (!line) continue;
     let e;
     try { e = JSON.parse(line); } catch { console.error('skipped an unreadable line in orders.jsonl'); continue; }
-    if (e.kind === 'order') orders.set(e.order.id, { ...e.order, status: 'new', history: [] });
+    if (e.kind === 'order') orders.set(e.order.id, { ...e.order, summary: e.order.summary || `${e.order.count} x ${e.order.item}`, status: 'new', history: [] }); // the first orders had one item and no summary
     else if (e.kind === 'status' && orders.has(e.id)) {
       const o = orders.get(e.id);
       o.status = e.status;
@@ -120,9 +114,15 @@ const append = (event) => fs.appendFileSync(DB, JSON.stringify(event) + '\n');
 function parseOrder(d) {
   const text = (k, max) => (typeof d[k] === 'string' ? d[k].trim().slice(0, max) : '');
   const fail = (field, error) => ({ field, error });
-  if (typeof d.size !== 'string' || !Object.hasOwn(SIZES, d.size)) return fail('size', 'Please choose a size.');
-  const count = Number(d.count);
-  if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) return fail('count', `Please choose between 1 and ${MAX_COUNT} jars.`);
+  const picked = d.items && typeof d.items === 'object' ? d.items : {};
+  const qty = {};
+  for (const { id } of ITEMS) {
+    const n = Object.hasOwn(picked, id) ? Number(picked[id]) : 0;
+    if (!Number.isInteger(n) || n < 0 || n > MAX_EACH) return fail('items', `Please choose up to ${MAX_EACH} of each item.`);
+    qty[id] = n;
+  }
+  const { lines, total } = priceOrder(qty);
+  if (!lines.length) return fail('items', 'Please add something to your order.');
   if (!['delivery', 'pickup'].includes(d.method)) return fail('method', 'Please choose delivery or pickup.');
   const name = text('name', 120).replace(/\s+/g, ' ');
   if (!name) return fail('name', 'Please enter your name.');
@@ -135,10 +135,9 @@ function parseOrder(d) {
   const date = text('date', 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return fail('date', 'Please choose a date.');
   if (date < dayIn(1) || date > dayIn(MAX_DAYS_OUT)) return fail('date', `Please choose a date from tomorrow up to ${MAX_DAYS_OUT} days out.`);
-  const s = SIZES[d.size];
   return { order: {
-    id: crypto.randomUUID(), number: 'BS-' + crypto.randomBytes(3).toString('hex').toUpperCase(), at: new Date().toISOString(),
-    size: d.size, item: `${s.name} (${s.amount})`, count, total: s.price * count, method: d.method, date, name, email, phone, address, notes: text('notes', 1000),
+    id: crypto.randomUUID(), number: 'KB-' + crypto.randomBytes(3).toString('hex').toUpperCase(), at: new Date().toISOString(),
+    lines, summary: lines.map((l) => `${l.qty} x ${l.name}`).join(', '), total, method: d.method, date, name, email, phone, address, notes: text('notes', 1000),
   } };
 }
 
@@ -164,24 +163,24 @@ async function sendMail(msg) {
 
 function emailShell(title, body) {
   const font = "font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#FAF8F5">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5"><tr><td align="center" style="padding:28px 14px">
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#F6F0E6">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F0E6"><tr><td align="center" style="padding:28px 14px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td style="${font};font-weight:800;font-size:20px;color:#3D5A3A;padding:0 4px 14px">🌾 Bread Start</td></tr>
-<tr><td style="${font};background:#fff;border:1px solid #E8DFD0;border-radius:16px;padding:28px;color:#2C2C2C;font-size:16px;line-height:1.6"><h1 style="margin:0 0 16px;font-size:24px;line-height:1.2">${esc(title)}</h1>${body}</td></tr>
-<tr><td style="${font};color:#6b6b6b;font-size:13px;padding:14px 4px">Bread Start, Central Oklahoma</td></tr>
+<tr><td style="${font};font-weight:800;font-size:22px;color:#241A16;padding:0 4px 14px">Kyle's <span style="color:#A3342A">Bakes</span></td></tr>
+<tr><td style="${font};background:#FCF9F4;border:1px solid #DBCFC1;border-radius:8px;padding:28px;color:#241A16;font-size:16px;line-height:1.6"><h1 style="margin:0 0 16px;font-size:24px;line-height:1.2">${esc(title)}</h1>${body}</td></tr>
+<tr><td style="${font};color:#5E524B;font-size:13px;padding:14px 4px">Kyle's Bakes, Ardmore, Oklahoma</td></tr>
 </table></td></tr></table></body></html>`;
 }
-const table = (rows) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-top:1px solid #E8DFD0;color:#6b6b6b;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:8px 0;border-top:1px solid #E8DFD0;white-space:pre-wrap;word-break:break-word">${esc(v)}</td></tr>`).join('')}</table>`;
+const table = (rows) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-top:1px solid #DBCFC1;color:#5E524B;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:8px 0;border-top:1px solid #DBCFC1;white-space:pre-wrap;word-break:break-word">${esc(v)}</td></tr>`).join('')}</table>`;
 const plain = (rows) => rows.map(([k, v]) => `${k}: ${v}`).join('\n');
-const summary = (o) => [['Order', o.number], ['Item', `${o.count} x ${o.item}`], ['Total', `$${o.total}, paid at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
+const summary = (o) => [['Order', o.number], ['Items', o.lines.map((l) => `${l.qty} x ${l.name}`).join('\n')], ['Total', `$${o.total}, paid at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
 
 function alertOwners(o) {
   const rows = [...summary(o), ['Name', o.name], ['Email', o.email], ['Phone', o.phone], ...(o.address ? [['Address', o.address]] : []), ...(o.notes ? [['Notes', o.notes]] : [])];
   return sendMail({
     to: NOTIFY_TO, reply_to: o.email,
-    subject: `New order ${o.number}: ${o.count} x ${o.item} for ${o.name.slice(0, 60)}`,
-    html: emailShell(`New order from ${o.name}`, `<p style="margin:0 0 16px">Reply to this email to write back to them directly.</p>${table(rows)}<p style="margin:22px 0 0"><a href="${SITE}/admin" style="display:inline-block;background:#3D5A3A;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:10px">Open the order book</a></p>`),
+    subject: `New order ${o.number} from ${o.name.slice(0, 60)}: $${o.total}`,
+    html: emailShell(`New order from ${o.name}`, `<p style="margin:0 0 16px">Reply to this email to write back to them directly.</p>${table(rows)}<p style="margin:22px 0 0"><a href="${SITE}/admin" style="display:inline-block;background:#A3342A;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:4px">Open the order book</a></p>`),
     text: `New order. Reply to write back directly.\n\n${plain(rows)}\n\nOrder book: ${SITE}/admin`,
   });
 }
@@ -229,7 +228,7 @@ async function pushTo(devices, message) {
   }));
   return results.filter(Boolean).length;
 }
-const pushOrder = (o) => pushTo(readDevices(), { title: `New order from ${o.name.slice(0, 60)}`, body: `${o.count} x ${o.item}, $${o.total}. ${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${prettyDay(o.date)}.`, tag: o.number });
+const pushOrder = (o) => pushTo(readDevices(), { title: `New order from ${o.name.slice(0, 60)}`, body: `${o.summary}. $${o.total}. ${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${prettyDay(o.date)}.`, tag: o.number });
 
 function parseDevice(d, user) {
   const { endpoint, keys } = d || {};
@@ -243,7 +242,7 @@ async function handleOrder(req, res) {
   if (over('submit', ip)) return json(res, 429, { error: 'Too many orders from this connection. Please try again in 10 minutes.' }, { 'Retry-After': '600' });
   const d = await readJson(req);
   if (!d) return json(res, 400, { error: 'That order could not be read. Please try again.' });
-  if (d.website) return json(res, 200, { ok: true, number: 'BS-000000' }); // hidden field filled in: a bot
+  if (d.website) return json(res, 200, { ok: true, number: 'KB-000000' }); // hidden field filled in: a bot
   const r = parseOrder(d);
   if (r.error) return json(res, 400, r);
   hit('submit', ip);
@@ -251,7 +250,7 @@ async function handleOrder(req, res) {
   alertOwners(r.order);
   pushOrder(r.order).catch((e) => console.error('push failed:', e.message));
   confirmCustomer(r.order);
-  json(res, 200, { ok: true, number: r.order.number, item: r.order.item, count: r.order.count, total: r.order.total, method: r.order.method, date: r.order.date });
+  json(res, 200, { ok: true, number: r.order.number, summary: r.order.summary, total: r.order.total, method: r.order.method, date: r.order.date });
 }
 
 // ---------- admin ----------
@@ -268,7 +267,7 @@ function whoami(req) {
 }
 
 function csv() {
-  const cols = ['number', 'at', 'status', 'item', 'count', 'total', 'method', 'date', 'name', 'email', 'phone', 'address', 'notes'];
+  const cols = ['number', 'at', 'status', 'summary', 'total', 'method', 'date', 'name', 'email', 'phone', 'address', 'notes'];
   const q = (v) => {
     let s = String(v ?? '');
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // block spreadsheet formula injection
@@ -310,7 +309,7 @@ async function handleAdmin(req, res, p) {
     const device = parseDevice(await readJson(req), user);
     if (!device) return json(res, 400, { error: 'This device could not be saved.' });
     writeDevices([...readDevices().filter((d) => d.endpoint !== device.endpoint), device].slice(-20));
-    const sent = await pushTo([device], { title: 'Bread Start', body: "Notifications are on. You'll hear about new orders here.", tag: 'test' });
+    const sent = await pushTo([device], { title: "Kyle's Bakes", body: "Notifications are on. You'll hear about new orders here.", tag: 'test' });
     return sent ? json(res, 200, { ok: true }) : json(res, 502, { error: 'Saved, but the test notification failed. Turn notifications off and on again.' });
   }
   if (req.method === 'POST' && p === '/admin/api/device/remove') {
@@ -318,7 +317,7 @@ async function handleAdmin(req, res, p) {
     writeDevices(readDevices().filter((x) => x.endpoint !== d?.endpoint));
     return json(res, 200, { ok: true });
   }
-  if (req.method === 'GET' && p === '/admin/export.csv') return send(res, 200, '\ufeff' + csv(), 'text/csv; charset=utf-8', { ...noStore, 'Content-Disposition': 'attachment; filename="bread-start-orders.csv"' });
+  if (req.method === 'GET' && p === '/admin/export.csv') return send(res, 200, '\ufeff' + csv(), 'text/csv; charset=utf-8', { ...noStore, 'Content-Disposition': 'attachment; filename="kyles-bakes-orders.csv"' });
   return json(res, 404, { error: 'Not found' });
 }
 
@@ -329,6 +328,7 @@ http.createServer(async (req, res) => {
     // One address only: the phone app and its notifications belong to the address they were installed from.
     if (env.PUBLIC_URL && (req.method === 'GET' || req.method === 'HEAD') && req.headers.host !== new URL(SITE).host) return send(res, 301, '', undefined, { Location: new URL(SITE).origin + req.url });
     if (p === '/api/order' && req.method === 'POST') return await handleOrder(req, res);
+    if (p === '/product.html') return send(res, 301, '', undefined, { Location: '/order.html' });
     if (p === '/admin/') return send(res, 302, '', undefined, { Location: '/admin' });
     if (p === '/admin' || p.startsWith('/admin/')) return await handleAdmin(req, res, p);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
@@ -337,7 +337,7 @@ http.createServer(async (req, res) => {
     if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
     fs.readFile(file, (err, buf) => {
       if (err) return send(res, 404, 'Not found');
-      if (p === '/product.html') buf = String(buf).replace('<!--PRODUCER-->', () => (PRODUCER_INFO ? `<p><strong>Produced by:</strong> ${esc(PRODUCER_INFO)}</p>` : ''));
+      if (p === '/order.html') buf = String(buf).replace('<!--PRODUCER-->', () => (PRODUCER_INFO ? `<dt>Produced by</dt><dd>${esc(PRODUCER_INFO)}</dd>` : ''));
       send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
     });
   } catch (e) {

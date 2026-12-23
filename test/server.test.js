@@ -17,7 +17,7 @@ const pushes = [];
 let pushStatus = 201;
 let child, pushMock, mock, base, ip = 0;
 const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.now() + 3 * 864e5));
-const good = { size: 'medium', count: '2', method: 'delivery', date, name: 'Pat Lee', email: 'pat@example.com', phone: '405-555-0100', address: '1 Main St, Edmond', notes: '<b>hi</b>' };
+const good = { items: { round: 3, long: 2, 'starter-4': 1 }, method: 'delivery', date, name: 'Pat Lee', email: 'pat@example.com', phone: '405-555-0100', address: '1 Main St, Edmond', notes: '<b>hi</b>' };
 const post = (url, body, headers = {}) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Real-IP': `10.0.0.${++ip}`, ...headers }, body: JSON.stringify(body) });
 const login = async (user, password) => (await post('/admin/login', { user, password })).headers.get('set-cookie')?.split(';')[0];
 
@@ -38,7 +38,7 @@ test('an order is priced by the server, saved, and emailed to both owners and th
   const r = await post('/api/order', { ...good, total: 1, price: 1 });
   const d = await r.json();
   assert.equal(r.status, 200);
-  assert.equal(d.total, 36);
+  assert.equal(d.total, 52); // five loaves for $40, plus a $12 starter
   for (let i = 0; i < 50 && mails.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
   const owner = mails.find((m) => m.to.length === 2);
   const customer = mails.find((m) => m.to[0] === 'pat@example.com');
@@ -49,7 +49,7 @@ test('an order is priced by the server, saved, and emailed to both owners and th
 });
 
 test('bad orders are refused with the field that is wrong', async () => {
-  for (const [field, value] of [['size', 'constructor'], ['count', 0], ['count', 1.5], ['method', 'mail'], ['name', ' '], ['email', 'nope'], ['email', 'a@b.co,c@d.co'], ['phone', '123'], ['address', ''], ['date', '2020-01-01'], ['date', '2027-02-31'], ['date', '']]) {
+  for (const [field, value] of [['items', {}], ['items', null], ['items', { constructor: 1 }], ['items', { round: 1.5 }], ['items', { round: -1, long: 5 }], ['items', { round: 31 }], ['method', 'mail'], ['name', ' '], ['email', 'nope'], ['email', 'a@b.co,c@d.co'], ['phone', '123'], ['address', ''], ['date', '2020-01-01'], ['date', '2027-02-31'], ['date', '']]) {
     const r = await post('/api/order', { ...good, [field]: value });
     assert.equal(r.status, 400, field);
     assert.equal((await r.json()).field, field);
@@ -100,10 +100,10 @@ test('repeated wrong passwords lock that address out', async () => {
 });
 
 test('pages carry the Oklahoma label and no Oregon copy', async () => {
-  const product = await (await fetch(base + '/product.html')).text();
+  const product = await (await fetch(base + '/order.html')).text();
   assert.ok(product.includes('This product was produced in a facility that is exempt from government licensing and inspection.'));
   assert.ok(product.includes('Reg &lt;1&gt;'));
-  for (const p of ['/', '/faq.html', '/product.html']) assert.doesNotMatch(await (await fetch(base + p)).text(), /oregon|bend\b|desert|redmond|tumalo/i);
+  for (const p of ['/', '/faq.html', '/order.html']) assert.doesNotMatch(await (await fetch(base + p)).text(), /oregon|bend\b|desert|redmond|tumalo|bread start|—/i);
   assert.equal((await fetch(base + '/..%2fserver.js')).status, 403);
 });
 
@@ -133,4 +133,23 @@ test('other addresses redirect to the main one', async () => {
   const r = await fetch(base.replace('localhost', '127.0.0.1') + '/admin?a=1', { redirect: 'manual' });
   assert.equal(r.status, 301);
   assert.equal(r.headers.get('location'), base + '/admin?a=1');
+});
+
+test('five-for prices apply per group, in any mix', () => {
+  const { priceOrder } = require('../public/catalog.js');
+  const total = (q) => priceOrder(q).total;
+  assert.equal(total({ round: 1 }), 10);
+  assert.equal(total({ round: 2, long: 2, sandwich: 1 }), 40);
+  assert.equal(total({ round: 7 }), 60);
+  assert.equal(total({ pizza: 5 }), 40);
+  assert.equal(total({ round: 3, pizza: 2 }), 50); // groups do not combine
+  assert.equal(total({ 'starter-8': 5 }), 90);
+  assert.equal(priceOrder({ round: 5, pizza: 5 }).saved, 20);
+});
+
+test('orders saved before the bakery change still show', async () => {
+  fs.appendFileSync(path.join(dir, 'orders.jsonl'), JSON.stringify({ kind: 'order', order: { id: 'old', number: 'BS-1', at: '2026-12-23T00:00:00Z', item: 'Pro Pack (16 oz)', count: 1, total: 30, method: 'pickup', date, name: 'Old' } }) + '\n');
+  const Cookie = await login('aj', 'aj-pass');
+  const d = await (await fetch(base + '/admin/api/orders', { headers: { Cookie } })).json();
+  assert.equal(d.orders.find((o) => o.id === 'old').summary, '1 x Pro Pack (16 oz)');
 });

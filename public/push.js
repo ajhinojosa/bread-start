@@ -28,10 +28,10 @@ function panel(title, text, label, action) {
 async function showPhone(key) {
   if (!key) return;
   if (!canPush) {
-    if (isApple && !installed) return panel('Get order alerts on this phone', 'In Safari, tap Share, then Add to Home Screen. Open Bread Start from your home screen, sign in, and turn on notifications.');
+    if (isApple && !installed) return panel('Get order alerts on this phone', "In Safari, tap Share, then Add to Home Screen. Open Kyle's Bakes from your home screen, sign in, and turn on notifications.");
     return panel('Notifications are not available here', isApple ? 'Update to iOS 16.4 or later to get order alerts.' : 'This browser does not support them. Try Chrome or Safari.');
   }
-  if (Notification.permission === 'denied') return panel('Notifications are blocked', "Allow notifications for Bread Start in this device's settings, then reopen this page.");
+  if (Notification.permission === 'denied') return panel('Notifications are blocked', "Allow notifications for Kyle's Bakes in this device's settings, then reopen this page.");
   if (await subscription()) return panel('Notifications are on', 'This device gets an alert for every new order.', 'Turn off', async () => { await removeDevice(); await showPhone(key); });
   panel('Get order alerts on this device', installed ? 'You get a notification for every new order.' : 'To use it like an app, also choose Install app or Add to Home screen in your browser menu.', 'Turn on', async () => {
     if (await Notification.requestPermission() !== 'granted') return showPhone(key);

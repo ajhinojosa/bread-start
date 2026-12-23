@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Orders · Bread Start</title><link rel="manifest" href="/admin.webmanifest"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Bread Start"><meta name="theme-color" content="#FAF8F5"><link rel="stylesheet" href="/admin.css"></head>
-<body><main>
-<div class="top"><h1>Orders</h1><a href="/admin/export.csv">Download CSV</a><span class="who" id="who"></span><button type="button" id="logout">Sign out</button></div>
-<p class="notice" id="notice" role="alert" hidden></p>
-<section class="phone" id="phone" hidden><div><strong id="phone-title"></strong><p id="phone-text"></p></div><button type="button" id="phone-button" hidden></button></section>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Orders · Kyle's Bakes</title><link rel="manifest" href="/admin.webmanifest"><link rel="apple-touch-icon" href="/icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Kyle's Bakes"><meta name="theme-color" content="#f6f0e6" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1c1613" media="(prefers-color-scheme: dark)"><link rel="icon" href="/icons/icon.svg" type="image/svg+xml"><script src="/theme.js"></script><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/admin.css"></head>
+<body class="portal"><main>
+<div class="bar"><span class="brand">Kyle's <span>Bakes</span></span><h1>Orders</h1><a href="/admin/export.csv">Download CSV</a><span class="who" id="who"></span><button type="button" id="logout" class="btn ghost sm">Sign out</button></div>
+<p class="notice err" id="notice" role="alert" hidden></p>
+<section class="phone" id="phone" hidden><div><strong id="phone-title"></strong><p id="phone-text"></p></div><button type="button" id="phone-button" class="btn sm" hidden></button></section>
 <input type="search" id="q" placeholder="Search name, email, phone, address, order number" aria-label="Search orders">
 <div class="chips" id="chips"></div>
 <p class="count" id="count" role="status"></p>

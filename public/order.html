@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order bread · Kyle's Bakes</title>
+  <meta name="description" content="Order sourdough loaves, par-baked pizza doughs and sourdough starter for pickup in Ardmore, Oklahoma, or local delivery.">
+  <meta name="theme-color" content="#f6f0e6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1613" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/alfa-slab-one.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="ordering">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="/">Kyle's <span>Bakes</span></a>
+      <nav class="main" aria-label="Main">
+        <a href="/" class="home">Home</a>
+        <a href="/faq.html">Questions</a>
+        <a href="/order.html" class="cta active" aria-current="page">Order</a>
+      </nav>
+      <button class="theme-btn" id="theme" type="button" aria-label="Switch theme">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </header>
+  <main id="main"><div class="wrap">
+    <div class="page-head" id="order-head"><h1>Order bread</h1><p>Loaves and pizza doughs are $10 each or five for $40. Pay when you get them.</p></div>
+    <noscript><p class="notice err">Ordering needs JavaScript turned on.</p></noscript>
+    <form id="order-form" class="layout" novalidate>
+      <div>
+        <div id="items"></div>
+        <fieldset class="pick">
+          <legend class="sr">Pickup or delivery</legend>
+          <div class="pick-head"><h2>Pickup or delivery</h2></div>
+          <div class="opts">
+            <label class="opt"><input type="radio" name="method" value="pickup" checked><span><b>Pickup in Ardmore</b><span>At Kyle's kitchen on Rustic Rd</span></span></label>
+            <label class="opt"><input type="radio" name="method" value="delivery"><span><b>Local delivery</b><span>Around Ardmore. Kyle confirms your address is in range.</span></span></label>
+          </div>
+        </fieldset>
+        <fieldset class="pick">
+          <legend class="sr">Your details</legend>
+          <div class="pick-head"><h2>Your details</h2></div>
+          <div class="fields">
+            <div class="field"><label class="f" for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="120" required></div>
+            <div class="field"><label class="f" for="date" id="date-label">Pickup date</label><input id="date" name="date" type="date" required></div>
+            <div class="field"><label class="f" for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required></div>
+            <div class="field"><label class="f" for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="200" required></div>
+            <div class="field wide" id="address-field" hidden><label class="f" for="address">Delivery address</label><input id="address" name="address" autocomplete="street-address" maxlength="300"></div>
+            <div class="field wide"><label class="f" for="notes">Notes (optional)</label><textarea id="notes" name="notes" rows="3" maxlength="1000"></textarea></div>
+            <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+          </div>
+          <p class="notice err" id="order-error" role="alert" hidden></p>
+          <button type="submit" class="btn big" id="place-order">Place order</button>
+        </fieldset>
+      </div>
+      <aside class="sidebar" aria-label="Your order">
+        <div class="ptag">
+          <span class="label">Your order</span>
+          <div aria-live="polite"><span class="total" id="total">$0</span></div>
+          <p class="nudge" id="nudge"></p>
+          <div class="rule"></div>
+          <ul id="lines"></ul>
+          <p class="pay">Pay at pickup or delivery.</p>
+        </div>
+      </aside>
+    </form>
+
+    <div class="done" id="order-done" tabindex="-1" hidden>
+      <h1>Order's in.</h1>
+      <p>Your order number is <strong id="done-number"></strong>.</p>
+      <p id="done-summary"></p>
+      <p>Kyle will contact you to confirm the time.</p>
+      <a class="btn secondary" href="/">Back to the bread board</a>
+    </div>
+
+    <section class="food-label" id="label" aria-labelledby="label-h">
+      <h2 id="label-h">What's in it</h2>
+      <dl>
+        <dt>Sourdough loaves</dt><dd>Wheat flour, water, sourdough starter (wheat flour, water), salt. <strong>Contains wheat.</strong></dd>
+        <dt>Par-baked pizza dough</dt><dd>Wheat flour, water, sourdough starter (wheat flour, water), salt. <strong>Contains wheat.</strong></dd>
+        <dt>Sourdough starter</dt><dd>Wheat flour, water, live culture. <strong>Contains wheat.</strong></dd>
+        <!--PRODUCER-->
+      </dl>
+      <p>This product was produced in a facility that is exempt from government licensing and inspection.</p>
+    </section>
+  </div></main>
+  <footer>
+    <div class="wrap">
+      <div><a class="brand" href="/">Kyle's <span>Bakes</span></a><p>Sourdough loaves and par-baked pizza doughs from Ardmore, Oklahoma.</p></div>
+      <div><span class="label">Getting it</span><p>Pick up in Ardmore, or ask for local delivery. Pay when you get your bread.</p></div>
+      <div><span class="label">The fine print</span><p>Made at home under Oklahoma's Local Food Freedom Act. <a href="/order.html#label">Ingredients and allergens</a></p></div>
+    </div>
+  </footer>
+  <script src="/catalog.js"></script>
+  <script src="/order.js"></script>
+</body>
+</html>

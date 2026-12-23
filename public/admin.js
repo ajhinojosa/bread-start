@@ -28,12 +28,13 @@ function render() {
   $('chips').replaceChildren(...Object.entries(FILTERS).map(([k, label]) => {
     const b = el('button', `${label} ${orders.filter((o) => matches(o, k)).length}`);
     b.type = 'button';
+    b.className = k === filter ? 'chip on' : 'chip';
     b.setAttribute('aria-pressed', k === filter);
     b.onclick = () => { filter = k; render(); [...$('chips').children].find((c) => c.getAttribute('aria-pressed') === 'true').focus(); };
     return b;
   }));
   const q = $('q').value.trim().toLowerCase();
-  const rows = orders.filter((o) => matches(o, filter) && (!q || ['number', 'name', 'email', 'phone', 'address', 'notes', 'item'].some((k) => String(o[k] || '').toLowerCase().includes(q))));
+  const rows = orders.filter((o) => matches(o, filter) && (!q || ['number', 'name', 'email', 'phone', 'address', 'notes', 'summary'].some((k) => String(o[k] || '').toLowerCase().includes(q))));
   // Open work is sorted by when it is due; everything else newest first.
   rows.sort((a, b) => (filter === 'open' || OPEN.includes(filter) ? a.date.localeCompare(b.date) || a.at.localeCompare(b.at) : b.at.localeCompare(a.at)));
   $('count').textContent = rows.length === 1 ? '1 order' : `${rows.length} orders`;
@@ -56,8 +57,8 @@ function card(o) {
   const late = open && o.date < today;
   const due = el('p', `${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${day(o.date)}${late ? ' (past due)' : o.date === today ? ' (today)' : ''}`, late ? 'late' : '');
   const contact = el('p');
-  contact.append(link('mailto:' + encodeURIComponent(o.email).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(`Your Bread Start order ${o.number}`), o.email), ' · ', link('tel:' + o.phone.replace(/[^\d+]/g, ''), o.phone));
-  a.append(head, el('p', `${o.count} x ${o.item} · $${o.total}`, 'what'), due);
+  contact.append(link('mailto:' + encodeURIComponent(o.email).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(`Your Kyle's Bakes order ${o.number}`), o.email), ' · ', link('tel:' + o.phone.replace(/[^\d+]/g, ''), o.phone));
+  a.append(head, el('p', `${o.summary} · $${o.total}`, 'what'), due);
   if (o.address) a.append(link('https://maps.google.com/?q=' + encodeURIComponent(o.address), o.address));
   a.append(contact);
   if (o.notes) a.append(el('p', o.notes, 'notes'));

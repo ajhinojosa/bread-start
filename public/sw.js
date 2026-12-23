@@ -4,7 +4,7 @@ self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data.json() || {}; } catch {}
   event.waitUntil(Promise.all([
-    self.registration.showNotification(d.title || 'Bread Start', { body: d.body || 'Open the app to see your orders.', tag: d.tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png' }),
+    self.registration.showNotification(d.title || "Kyle's Bakes", { body: d.body || 'Open the app to see your orders.', tag: d.tag, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png' }),
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => all.forEach((c) => c.postMessage('refresh'))),
   ]));
 });
