@@ -1,0 +1,98 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bread-start-'));
+const mails = [];
+let child, mock, base, ip = 0;
+const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.now() + 3 * 864e5));
+const good = { size: 'medium', count: '2', method: 'delivery', date, name: 'Pat Lee', email: 'pat@example.com', phone: '405-555-0100', address: '1 Main St, Edmond', notes: '<b>hi</b>' };
+const post = (url, body, headers = {}) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Real-IP': `10.0.0.${++ip}`, ...headers }, body: JSON.stringify(body) });
+const login = async (user, password) => (await post('/admin/login', { user, password })).headers.get('set-cookie')?.split(';')[0];
+
+before(async () => {
+  mock = http.createServer((q, s) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { mails.push(JSON.parse(b)); s.end('{}'); }); });
+  await new Promise((r) => mock.listen(0, r));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  base = `http://localhost:${port}`;
+  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, DATA_DIR: dir, RESEND_API_KEY: 'k', RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', PRODUCER_INFO: 'Reg <1>' } });
+  await new Promise((r) => child.stdout.on('data', r));
+});
+after(() => { child.kill(); mock.close(); fs.rmSync(dir, { recursive: true }); });
+
+test('an order is priced by the server, saved, and emailed to both owners and the customer', async () => {
+  const r = await post('/api/order', { ...good, total: 1, price: 1 });
+  const d = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(d.total, 36);
+  for (let i = 0; i < 50 && mails.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  const owner = mails.find((m) => m.to.length === 2);
+  const customer = mails.find((m) => m.to[0] === 'pat@example.com');
+  assert.deepEqual(owner.to, ['one@example.com', 'two@example.com']);
+  assert.equal(owner.reply_to, 'pat@example.com');
+  assert.ok(owner.html.includes('&lt;b&gt;hi') && !owner.html.includes('<b>hi'));
+  assert.ok(customer.html.includes(d.number) && !customer.html.includes('Main St'));
+});
+
+test('bad orders are refused with the field that is wrong', async () => {
+  for (const [field, value] of [['size', 'constructor'], ['count', 0], ['count', 1.5], ['method', 'mail'], ['name', ' '], ['email', 'nope'], ['email', 'a@b.co,c@d.co'], ['phone', '123'], ['address', ''], ['date', '2020-01-01'], ['date', '2027-02-31'], ['date', '']]) {
+    const r = await post('/api/order', { ...good, [field]: value });
+    assert.equal(r.status, 400, field);
+    assert.equal((await r.json()).field, field);
+  }
+});
+
+test('hidden field and rate limit stop bots', async () => {
+  const lines = () => fs.readFileSync(path.join(dir, 'orders.jsonl'), 'utf8').split('\n').length;
+  const n = lines();
+  assert.equal((await post('/api/order', { ...good, website: 'x' })).status, 200);
+  assert.equal(lines(), n);
+  const same = { 'X-Real-IP': '9.9.9.9' };
+  for (let i = 0; i < 5; i++) assert.equal((await post('/api/order', good, same)).status, 200);
+  assert.equal((await post('/api/order', good, same)).status, 429);
+});
+
+test('admin needs a login, and AJ and Kyle each have their own', async () => {
+  assert.equal((await fetch(base + '/admin/api/orders')).status, 401);
+  assert.equal((await fetch(base + '/admin/export.csv')).status, 401);
+  assert.equal((await post('/admin/api/status', { id: 'x', status: 'done' })).status, 401);
+  assert.equal(await login('kyle', 'aj-pass'), undefined);
+  assert.equal(await login('constructor', ''), undefined);
+  for (const [u, name] of [['AJ', 'AJ'], ['kyle', 'Kyle']]) {
+    const Cookie = await login(u, `${name.toLowerCase()}-pass`);
+    const d = await (await fetch(base + '/admin/api/orders', { headers: { Cookie } })).json();
+    assert.equal(d.user, name);
+    const forged = Cookie.replace(/=\w+\./, u === 'AJ' ? '=kyle.' : '=aj.');
+    assert.equal((await fetch(base + '/admin/api/orders', { headers: { Cookie: forged } })).status, 401);
+  }
+});
+
+test('status changes are saved with who made them', async () => {
+  const Cookie = await login('kyle', 'kyle-pass');
+  const get = async () => (await (await fetch(base + '/admin/api/orders', { headers: { Cookie } })).json()).orders[0];
+  const { id } = await get();
+  assert.equal((await post('/admin/api/status', { id, status: 'bogus' }, { Cookie })).status, 400);
+  assert.equal((await post('/admin/api/status', { id, status: 'confirmed' }, { Cookie })).status, 200);
+  const o = await get();
+  assert.equal(o.status, 'confirmed');
+  assert.equal(o.history[0].by, 'Kyle');
+});
+
+test('repeated wrong passwords lock that address out', async () => {
+  const h = { 'X-Real-IP': '8.8.8.8' };
+  const codes = await Promise.all(Array.from({ length: 14 }, () => post('/admin/login', { user: 'aj', password: 'no' }, h).then((r) => r.status)));
+  assert.equal(codes.filter((c) => c === 401).length, 10);
+  assert.equal((await post('/admin/login', { user: 'aj', password: 'aj-pass' }, h)).status, 429);
+});
+
+test('pages carry the Oklahoma label and no Oregon copy', async () => {
+  const product = await (await fetch(base + '/product.html')).text();
+  assert.ok(product.includes('This product was produced in a facility that is exempt from government licensing and inspection.'));
+  assert.ok(product.includes('Reg &lt;1&gt;'));
+  for (const p of ['/', '/faq.html', '/product.html']) assert.doesNotMatch(await (await fetch(base + p)).text(), /oregon|bend\b|desert|redmond|tumalo/i);
+  assert.equal((await fetch(base + '/..%2fserver.js')).status, 403);
+});

@@ -1,0 +1,291 @@
+// Bread Start: static site, order intake, and the /admin order book. No dependencies.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const env = process.env;
+const PORT = env.PORT || 8080;
+const PUBLIC = path.join(__dirname, 'public');
+const VIEWS = path.join(__dirname, 'views');
+const DATA_DIR = env.DATA_DIR || path.join(__dirname, 'data');
+const DB = path.join(DATA_DIR, 'orders.jsonl');
+const TZ = 'America/Chicago';
+const SITE = env.PUBLIC_URL || (env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${PORT}`);
+const SECURE = SITE.startsWith('https:');
+const RESEND_API_KEY = env.RESEND_API_KEY || '';
+const RESEND_URL = env.RESEND_URL || 'https://api.resend.com/emails';
+const MAIL_FROM = env.MAIL_FROM || '';
+const NOTIFY_TO = (env.NOTIFY_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
+// Oklahoma law (2 O.S. 5-4.3) needs the producer's name, phone and address on the page that sells the food.
+// PRODUCER_INFO holds that text, or the state registration number that can stand in for it on labels.
+const PRODUCER_INFO = env.PRODUCER_INFO || '';
+const mailReady = !!(RESEND_API_KEY && MAIL_FROM && NOTIFY_TO.length);
+const SESSION_SECRET = env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const ADMINS = { aj: { name: 'AJ', password: env.ADMIN_AJ_PASSWORD || '' }, kyle: { name: 'Kyle', password: env.ADMIN_KYLE_PASSWORD || '' } };
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// Prices live here. The browser only sends a size and a count, never a price.
+const SIZES = {
+  small: { name: 'Starter Kit', amount: '4 oz', price: 12 },
+  medium: { name: "Baker's Choice", amount: '8 oz', price: 18 },
+  large: { name: 'Pro Pack', amount: '16 oz', price: 30 },
+};
+const STATUSES = ['new', 'confirmed', 'ready', 'done', 'canceled'];
+const MAX_COUNT = 10;
+const MAX_DAYS_OUT = 90;
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
+const SECURITY = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+};
+
+// ---------- small helpers ----------
+const buckets = { submit: new Map(), login: new Map() };
+const WINDOW = { submit: 10 * 60000, login: 15 * 60000 };
+const LIMIT = { submit: 5, login: 10 };
+function recent(kind, ip) {
+  const now = Date.now();
+  const list = (buckets[kind].get(ip) || []).filter((t) => now - t < WINDOW[kind]);
+  buckets[kind].set(ip, list);
+  return list;
+}
+const hit = (kind, ip) => recent(kind, ip).push(Date.now());
+const over = (kind, ip) => recent(kind, ip).length >= LIMIT[kind];
+setInterval(() => {
+  for (const kind of Object.keys(buckets)) for (const ip of buckets[kind].keys()) if (!recent(kind, ip).length) buckets[kind].delete(ip);
+}, 5 * 60000).unref();
+
+// Railway's edge sets X-Real-IP. X-Forwarded-For is client-controlled, so it is never used.
+const clientIp = (req) => String(req.headers['x-real-ip'] || req.socket.remoteAddress || '').trim();
+
+function send(res, code, body, type = 'text/plain; charset=utf-8', extra = {}) {
+  res.writeHead(code, { 'Content-Type': type, ...SECURITY, ...extra });
+  res.end(body);
+}
+const json = (res, code, obj, extra = {}) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store', ...extra });
+
+function readBody(req, max = 20000) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > max) { reject(new Error('too big')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+// JSON bodies only: another site cannot send this content type without a CORS preflight, which is never granted.
+async function readJson(req) {
+  if (!String(req.headers['content-type'] || '').startsWith('application/json')) return null;
+  try {
+    const d = JSON.parse(await readBody(req));
+    return d && typeof d === 'object' && !Array.isArray(d) ? d : null;
+  } catch { return null; }
+}
+
+const dayIn = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() + offset * 864e5));
+const prettyDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
+
+// ---------- orders: an append-only log of new orders and status changes ----------
+function readOrders() {
+  if (!fs.existsSync(DB)) return [];
+  const orders = new Map();
+  for (const line of fs.readFileSync(DB, 'utf8').split('\n')) {
+    if (!line) continue;
+    let e;
+    try { e = JSON.parse(line); } catch { console.error('skipped an unreadable line in orders.jsonl'); continue; }
+    if (e.kind === 'order') orders.set(e.order.id, { ...e.order, status: 'new', history: [] });
+    else if (e.kind === 'status' && orders.has(e.id)) {
+      const o = orders.get(e.id);
+      o.status = e.status;
+      o.history.push({ at: e.at, by: e.by, status: e.status });
+    }
+  }
+  return [...orders.values()];
+}
+const append = (event) => fs.appendFileSync(DB, JSON.stringify(event) + '\n');
+
+function parseOrder(d) {
+  const text = (k, max) => (typeof d[k] === 'string' ? d[k].trim().slice(0, max) : '');
+  const fail = (field, error) => ({ field, error });
+  if (typeof d.size !== 'string' || !Object.hasOwn(SIZES, d.size)) return fail('size', 'Please choose a size.');
+  const count = Number(d.count);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) return fail('count', `Please choose between 1 and ${MAX_COUNT} jars.`);
+  if (!['delivery', 'pickup'].includes(d.method)) return fail('method', 'Please choose delivery or pickup.');
+  const name = text('name', 120).replace(/\s+/g, ' ');
+  if (!name) return fail('name', 'Please enter your name.');
+  const email = text('email', 200);
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) return fail('email', 'Please enter a valid email.');
+  const phone = text('phone', 40);
+  if (phone.replace(/\D/g, '').length < 10) return fail('phone', 'Please enter a phone number with area code.');
+  const address = d.method === 'delivery' ? text('address', 300) : '';
+  if (d.method === 'delivery' && address.length < 5) return fail('address', 'Please enter the delivery address.');
+  const date = text('date', 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return fail('date', 'Please choose a date.');
+  if (date < dayIn(1) || date > dayIn(MAX_DAYS_OUT)) return fail('date', `Please choose a date from tomorrow up to ${MAX_DAYS_OUT} days out.`);
+  const s = SIZES[d.size];
+  return { order: {
+    id: crypto.randomUUID(), number: 'BS-' + crypto.randomBytes(3).toString('hex').toUpperCase(), at: new Date().toISOString(),
+    size: d.size, item: `${s.name} (${s.amount})`, count, total: s.price * count, method: d.method, date, name, email, phone, address, notes: text('notes', 1000),
+  } };
+}
+
+// ---------- email (Resend) ----------
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let mailError = '';
+async function sendMail(msg) {
+  if (!mailReady) return console.log('mail skipped (not set up):', msg.subject);
+  try {
+    const r = await fetch(RESEND_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: MAIL_FROM, ...msg }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+    mailError = '';
+  } catch (e) {
+    mailError = new Date().toISOString();
+    console.error('mail failed:', e.message);
+  }
+}
+
+function emailShell(title, body) {
+  const font = "font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#FAF8F5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5"><tr><td align="center" style="padding:28px 14px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td style="${font};font-weight:800;font-size:20px;color:#3D5A3A;padding:0 4px 14px">🌾 Bread Start</td></tr>
+<tr><td style="${font};background:#fff;border:1px solid #E8DFD0;border-radius:16px;padding:28px;color:#2C2C2C;font-size:16px;line-height:1.6"><h1 style="margin:0 0 16px;font-size:24px;line-height:1.2">${esc(title)}</h1>${body}</td></tr>
+<tr><td style="${font};color:#6b6b6b;font-size:13px;padding:14px 4px">Bread Start, Central Oklahoma</td></tr>
+</table></td></tr></table></body></html>`;
+}
+const table = (rows) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-top:1px solid #E8DFD0;color:#6b6b6b;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:8px 0;border-top:1px solid #E8DFD0;white-space:pre-wrap;word-break:break-word">${esc(v)}</td></tr>`).join('')}</table>`;
+const plain = (rows) => rows.map(([k, v]) => `${k}: ${v}`).join('\n');
+const summary = (o) => [['Order', o.number], ['Item', `${o.count} x ${o.item}`], ['Total', `$${o.total}, paid at ${o.method}`], [o.method === 'delivery' ? 'Delivery' : 'Pickup', prettyDay(o.date)]];
+
+function alertOwners(o) {
+  const rows = [...summary(o), ['Name', o.name], ['Email', o.email], ['Phone', o.phone], ...(o.address ? [['Address', o.address]] : []), ...(o.notes ? [['Notes', o.notes]] : [])];
+  return sendMail({
+    to: NOTIFY_TO, reply_to: o.email,
+    subject: `New order ${o.number}: ${o.count} x ${o.item} for ${o.name.slice(0, 60)}`,
+    html: emailShell(`New order from ${o.name}`, `<p style="margin:0 0 16px">Reply to this email to write back to them directly.</p>${table(rows)}<p style="margin:22px 0 0"><a href="${SITE}/admin" style="display:inline-block;background:#3D5A3A;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:10px">Open the order book</a></p>`),
+    text: `New order. Reply to write back directly.\n\n${plain(rows)}\n\nOrder book: ${SITE}/admin`,
+  });
+}
+
+let confirmSent = []; // cap on customer emails, so the form cannot be used to flood strangers
+function confirmCustomer(o) {
+  const now = Date.now();
+  confirmSent = confirmSent.filter((t) => now - t < 3600000);
+  if (confirmSent.length >= 30) return console.log('confirmation cap reached, skipping', o.number);
+  confirmSent.push(now);
+  // Nothing the visitor typed is echoed except a plain first name, so this cannot carry spam.
+  const word = o.name.split(' ')[0];
+  const first = /^[\p{L}'’-]{1,30}$/u.test(word) ? word : 'there';
+  const next = `We'll be in touch to confirm the ${o.method} time${o.method === 'pickup' ? ' and share the pickup address' : ''}. Questions or changes? Just reply to this email.`;
+  return sendMail({
+    to: [o.email], reply_to: NOTIFY_TO[0],
+    subject: `We got your order (${o.number})`,
+    html: emailShell(`Thanks, ${first}! We got your order.`, `${table(summary(o))}<p style="margin:18px 0 0">${esc(next)}</p>`),
+    text: `Thanks, ${first}! We got your order.\n\n${plain(summary(o))}\n\n${next}`,
+  });
+}
+
+async function handleOrder(req, res) {
+  const ip = clientIp(req);
+  if (over('submit', ip)) return json(res, 429, { error: 'Too many orders from this connection. Please try again in 10 minutes.' }, { 'Retry-After': '600' });
+  const d = await readJson(req);
+  if (!d) return json(res, 400, { error: 'That order could not be read. Please try again.' });
+  if (d.website) return json(res, 200, { ok: true, number: 'BS-000000' }); // hidden field filled in: a bot
+  const r = parseOrder(d);
+  if (r.error) return json(res, 400, r);
+  hit('submit', ip);
+  append({ kind: 'order', order: r.order });
+  alertOwners(r.order);
+  confirmCustomer(r.order);
+  json(res, 200, { ok: true, number: r.order.number, item: r.order.item, count: r.order.count, total: r.order.total, method: r.order.method, date: r.order.date });
+}
+
+// ---------- admin ----------
+const SESSION_DAYS = 30;
+const COOKIE = 'bs_admin';
+const cookie = (value, age) => `${COOKIE}=${value}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${SECURE ? '; Secure' : ''}`;
+const same = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest());
+// The password is part of the key, so changing one signs that person out everywhere.
+const sign = (user, exp) => crypto.createHmac('sha256', SESSION_SECRET + '\0' + ADMINS[user].password).update(`${user}.${exp}`).digest('hex');
+function whoami(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)bs_admin=([a-z]+)\.(\d+)\.([0-9a-f]{64})(?:;|$)/);
+  if (!m || !Object.hasOwn(ADMINS, m[1]) || !ADMINS[m[1]].password || Number(m[2]) < Date.now()) return null;
+  return same(m[3], sign(m[1], m[2])) ? m[1] : null;
+}
+
+function csv() {
+  const cols = ['number', 'at', 'status', 'item', 'count', 'total', 'method', 'date', 'name', 'email', 'phone', 'address', 'notes'];
+  const q = (v) => {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // block spreadsheet formula injection
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  return [cols.join(','), ...readOrders().map((o) => cols.map((c) => q(o[c])).join(','))].join('\r\n');
+}
+
+async function handleAdmin(req, res, p) {
+  const noStore = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
+  const view = (file) => send(res, 200, fs.readFileSync(path.join(VIEWS, file)), TYPES['.html'], noStore);
+  const user = whoami(req);
+  if (req.method === 'GET' && p === '/admin') return view(user ? 'admin.html' : 'login.html');
+  if (req.method === 'POST' && p === '/admin/login') {
+    const ip = clientIp(req);
+    if (over('login', ip)) return json(res, 429, { error: 'Too many tries. Wait 15 minutes and try again.' });
+    hit('login', ip); // counted before the check so parallel guesses cannot slip past; cleared on success
+    const d = await readJson(req);
+    const id = String(d?.user || '').trim().toLowerCase();
+    const known = Object.hasOwn(ADMINS, id) && ADMINS[id].password;
+    const ok = same(String(d?.password || ''), known || crypto.randomBytes(16).toString('hex'));
+    if (!known || !ok) return json(res, 401, { error: 'That name and password do not match.' });
+    buckets.login.delete(ip);
+    const exp = Date.now() + SESSION_DAYS * 864e5;
+    return json(res, 200, { ok: true }, { 'Set-Cookie': cookie(`${id}.${exp}.${sign(id, String(exp))}`, SESSION_DAYS * 86400) });
+  }
+  if (!user) return json(res, 401, { error: 'Please sign in again.' });
+  if (req.method === 'POST' && p === '/admin/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+  if (req.method === 'GET' && p === '/admin/api/orders') return json(res, 200, { user: ADMINS[user].name, mail: !mailReady ? 'off' : mailError ? 'failing' : 'on', today: dayIn(), orders: readOrders() });
+  if (req.method === 'POST' && p === '/admin/api/status') {
+    const d = await readJson(req);
+    if (!d || !STATUSES.includes(d.status)) return json(res, 400, { error: 'Unknown status.' });
+    const o = readOrders().find((x) => x.id === d.id);
+    if (!o) return json(res, 404, { error: 'That order was not found.' });
+    if (o.status !== d.status) append({ kind: 'status', id: o.id, status: d.status, by: ADMINS[user].name, at: new Date().toISOString() });
+    return json(res, 200, { ok: true });
+  }
+  if (req.method === 'GET' && p === '/admin/export.csv') return send(res, 200, '\ufeff' + csv(), 'text/csv; charset=utf-8', { ...noStore, 'Content-Disposition': 'attachment; filename="bread-start-orders.csv"' });
+  return json(res, 404, { error: 'Not found' });
+}
+
+http.createServer(async (req, res) => {
+  try {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p === '/healthz') return send(res, 200, 'ok');
+    if (p === '/api/order' && req.method === 'POST') return await handleOrder(req, res);
+    if (p === '/admin/') return send(res, 302, '', undefined, { Location: '/admin' });
+    if (p === '/admin' || p.startsWith('/admin/')) return await handleAdmin(req, res, p);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
+    if (p.endsWith('/')) p += 'index.html';
+    const file = path.normalize(path.join(PUBLIC, p));
+    if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
+    fs.readFile(file, (err, buf) => {
+      if (err) return send(res, 404, 'Not found');
+      if (p === '/product.html') buf = String(buf).replace('<!--PRODUCER-->', () => (PRODUCER_INFO ? `<p><strong>Produced by:</strong> ${esc(PRODUCER_INFO)}</p>` : ''));
+      send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+    });
+  } catch (e) {
+    console.error('request failed:', e.message);
+    if (!res.headersSent) json(res, 500, { error: 'Something went wrong. Please try again.' });
+  }
+}).listen(PORT, () => console.log(`bread-start listening on ${PORT}; email ${mailReady ? 'on' : 'OFF'}`));
