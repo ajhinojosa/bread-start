@@ -1,8 +1,10 @@
-// Bread Start: static site, order intake, and the /admin order book. No dependencies.
+// Bread Start: static site, order intake, and the /admin order book. One dependency: web-push.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const webpushModule = require('web-push');
+const webpush = webpushModule.default || webpushModule;
 
 const env = process.env;
 const PORT = env.PORT || 8080;
@@ -10,6 +12,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const VIEWS = path.join(__dirname, 'views');
 const DATA_DIR = env.DATA_DIR || path.join(__dirname, 'data');
 const DB = path.join(DATA_DIR, 'orders.jsonl');
+const DEVICES = path.join(DATA_DIR, 'devices.json');
 const TZ = 'America/Chicago';
 const SITE = env.PUBLIC_URL || (env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${PORT}`);
 const SECURE = SITE.startsWith('https:');
@@ -21,6 +24,10 @@ const NOTIFY_TO = (env.NOTIFY_TO || '').split(',').map((s) => s.trim()).filter(B
 // PRODUCER_INFO holds that text, or the state registration number that can stand in for it on labels.
 const PRODUCER_INFO = env.PRODUCER_INFO || '';
 const mailReady = !!(RESEND_API_KEY && MAIL_FROM && NOTIFY_TO.length);
+const VAPID_PUBLIC_KEY = env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = env.VAPID_PRIVATE_KEY || '';
+const pushReady = !!(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+if (pushReady) webpush.setVapidDetails(env.VAPID_SUBJECT || 'https://bread-start-production.up.railway.app', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 const SESSION_SECRET = env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const ADMINS = { aj: { name: 'AJ', password: env.ADMIN_AJ_PASSWORD || '' }, kyle: { name: 'Kyle', password: env.ADMIN_KYLE_PASSWORD || '' } };
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -35,7 +42,7 @@ const STATUSES = ['new', 'confirmed', 'ready', 'done', 'canceled'];
 const MAX_COUNT = 10;
 const MAX_DAYS_OUT = 90;
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -197,6 +204,40 @@ function confirmCustomer(o) {
   });
 }
 
+// ---------- phone notifications (web push) ----------
+// devices.json: [{ user, endpoint, keys }]. One entry per phone or browser that turned notifications on.
+function readDevices() {
+  if (!fs.existsSync(DEVICES)) return [];
+  try { return JSON.parse(fs.readFileSync(DEVICES, 'utf8')); } catch (e) { console.error('devices.json is unreadable:', e.message); return []; }
+}
+function writeDevices(list) {
+  fs.writeFileSync(DEVICES + '.tmp', JSON.stringify(list));
+  fs.renameSync(DEVICES + '.tmp', DEVICES);
+}
+async function pushTo(devices, message) {
+  if (!pushReady) return 0;
+  const results = await Promise.all(devices.map(async (d) => {
+    try {
+      await webpush.sendNotification({ endpoint: d.endpoint, keys: d.keys }, JSON.stringify(message), { TTL: 86400, urgency: 'high', timeout: 10000 });
+      return true;
+    } catch (e) {
+      // 404 and 410 mean the phone removed the app or turned notifications off.
+      if (e.statusCode === 404 || e.statusCode === 410) writeDevices(readDevices().filter((x) => x.endpoint !== d.endpoint));
+      else console.error('push failed:', d.user, e.statusCode || '', e.message);
+      return false;
+    }
+  }));
+  return results.filter(Boolean).length;
+}
+const pushOrder = (o) => pushTo(readDevices(), { title: `New order from ${o.name.slice(0, 60)}`, body: `${o.count} x ${o.item}, $${o.total}. ${o.method === 'delivery' ? 'Deliver' : 'Pickup'} ${prettyDay(o.date)}.`, tag: o.number });
+
+function parseDevice(d, user) {
+  const { endpoint, keys } = d || {};
+  const short = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= max;
+  if (!short(endpoint, 1000) || !endpoint.startsWith('https://') || !URL.canParse(endpoint) || !short(keys?.p256dh, 300) || !short(keys?.auth, 100)) return null;
+  return { user, endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+}
+
 async function handleOrder(req, res) {
   const ip = clientIp(req);
   if (over('submit', ip)) return json(res, 429, { error: 'Too many orders from this connection. Please try again in 10 minutes.' }, { 'Retry-After': '600' });
@@ -208,6 +249,7 @@ async function handleOrder(req, res) {
   hit('submit', ip);
   append({ kind: 'order', order: r.order });
   alertOwners(r.order);
+  pushOrder(r.order).catch((e) => console.error('push failed:', e.message));
   confirmCustomer(r.order);
   json(res, 200, { ok: true, number: r.order.number, item: r.order.item, count: r.order.count, total: r.order.total, method: r.order.method, date: r.order.date });
 }
@@ -237,9 +279,10 @@ function csv() {
 
 async function handleAdmin(req, res, p) {
   const noStore = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
-  const view = (file) => send(res, 200, fs.readFileSync(path.join(VIEWS, file)), TYPES['.html'], noStore);
+  const session = (id) => { const exp = String(Date.now() + SESSION_DAYS * 864e5); return { 'Set-Cookie': cookie(`${id}.${exp}.${sign(id, exp)}`, SESSION_DAYS * 86400) }; };
   const user = whoami(req);
-  if (req.method === 'GET' && p === '/admin') return view(user ? 'admin.html' : 'login.html');
+  // Each visit renews the sign-in, so the phone app stays signed in while it is being used.
+  if (req.method === 'GET' && p === '/admin') return send(res, 200, fs.readFileSync(path.join(VIEWS, user ? 'admin.html' : 'login.html')), TYPES['.html'], { ...noStore, ...(user ? session(user) : {}) });
   if (req.method === 'POST' && p === '/admin/login') {
     const ip = clientIp(req);
     if (over('login', ip)) return json(res, 429, { error: 'Too many tries. Wait 15 minutes and try again.' });
@@ -250,18 +293,29 @@ async function handleAdmin(req, res, p) {
     const ok = same(String(d?.password || ''), known || crypto.randomBytes(16).toString('hex'));
     if (!known || !ok) return json(res, 401, { error: 'That name and password do not match.' });
     buckets.login.delete(ip);
-    const exp = Date.now() + SESSION_DAYS * 864e5;
-    return json(res, 200, { ok: true }, { 'Set-Cookie': cookie(`${id}.${exp}.${sign(id, String(exp))}`, SESSION_DAYS * 86400) });
+    return json(res, 200, { ok: true }, session(id));
   }
   if (!user) return json(res, 401, { error: 'Please sign in again.' });
   if (req.method === 'POST' && p === '/admin/logout') return json(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
-  if (req.method === 'GET' && p === '/admin/api/orders') return json(res, 200, { user: ADMINS[user].name, mail: !mailReady ? 'off' : mailError ? 'failing' : 'on', today: dayIn(), orders: readOrders() });
+  if (req.method === 'GET' && p === '/admin/api/orders') return json(res, 200, { user: ADMINS[user].name, mail: !mailReady ? 'off' : mailError ? 'failing' : 'on', pushKey: pushReady ? VAPID_PUBLIC_KEY : '', today: dayIn(), orders: readOrders() });
   if (req.method === 'POST' && p === '/admin/api/status') {
     const d = await readJson(req);
     if (!d || !STATUSES.includes(d.status)) return json(res, 400, { error: 'Unknown status.' });
     const o = readOrders().find((x) => x.id === d.id);
     if (!o) return json(res, 404, { error: 'That order was not found.' });
     if (o.status !== d.status) append({ kind: 'status', id: o.id, status: d.status, by: ADMINS[user].name, at: new Date().toISOString() });
+    return json(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && p === '/admin/api/device') { // turn on, and send a first notification as proof
+    const device = parseDevice(await readJson(req), user);
+    if (!device) return json(res, 400, { error: 'This device could not be saved.' });
+    writeDevices([...readDevices().filter((d) => d.endpoint !== device.endpoint), device].slice(-20));
+    const sent = await pushTo([device], { title: 'Bread Start', body: "Notifications are on. You'll hear about new orders here.", tag: 'test' });
+    return sent ? json(res, 200, { ok: true }) : json(res, 502, { error: 'Saved, but the test notification failed. Turn notifications off and on again.' });
+  }
+  if (req.method === 'POST' && p === '/admin/api/device/remove') {
+    const d = await readJson(req);
+    writeDevices(readDevices().filter((x) => x.endpoint !== d?.endpoint));
     return json(res, 200, { ok: true });
   }
   if (req.method === 'GET' && p === '/admin/export.csv') return send(res, 200, '\ufeff' + csv(), 'text/csv; charset=utf-8', { ...noStore, 'Content-Disposition': 'attachment; filename="bread-start-orders.csv"' });
@@ -288,4 +342,4 @@ http.createServer(async (req, res) => {
     console.error('request failed:', e.message);
     if (!res.headersSent) json(res, 500, { error: 'Something went wrong. Please try again.' });
   }
-}).listen(PORT, () => console.log(`bread-start listening on ${PORT}; email ${mailReady ? 'on' : 'OFF'}`));
+}).listen(PORT, () => console.log(`bread-start listening on ${PORT}; email ${mailReady ? 'on' : 'OFF'}, push ${pushReady ? 'on' : 'OFF'}`));

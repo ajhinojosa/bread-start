@@ -1,6 +1,11 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
+const https = require('node:https');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const wp = require('web-push');
+const vapid = (wp.default || wp).generateVAPIDKeys();
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,7 +13,9 @@ const { spawn } = require('node:child_process');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bread-start-'));
 const mails = [];
-let child, mock, base, ip = 0;
+const pushes = [];
+let pushStatus = 201;
+let child, pushMock, mock, base, ip = 0;
 const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.now() + 3 * 864e5));
 const good = { size: 'medium', count: '2', method: 'delivery', date, name: 'Pat Lee', email: 'pat@example.com', phone: '405-555-0100', address: '1 Main St, Edmond', notes: '<b>hi</b>' };
 const post = (url, body, headers = {}) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Real-IP': `10.0.0.${++ip}`, ...headers }, body: JSON.stringify(body) });
@@ -17,12 +24,15 @@ const login = async (user, password) => (await post('/admin/login', { user, pass
 before(async () => {
   mock = http.createServer((q, s) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { mails.push(JSON.parse(b)); s.end('{}'); }); });
   await new Promise((r) => mock.listen(0, r));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem')], { stdio: 'ignore' });
+  pushMock = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (q, s) => { q.resume(); q.on('end', () => { pushes.push({ url: q.url, headers: q.headers }); s.writeHead(pushStatus); s.end(); }); });
+  await new Promise((r) => pushMock.listen(0, r));
   const port = 20000 + Math.floor(Math.random() * 20000);
   base = `http://localhost:${port}`;
-  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, DATA_DIR: dir, RESEND_API_KEY: 'k', RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', PRODUCER_INFO: 'Reg <1>' } });
+  child = spawn(process.execPath, [path.join(__dirname, '../server.js')], { env: { ...process.env, PORT: port, DATA_DIR: dir, RESEND_API_KEY: 'k', RESEND_URL: `http://localhost:${mock.address().port}`, MAIL_FROM: 'Bread Start <a@example.com>', NOTIFY_TO: 'one@example.com, two@example.com', ADMIN_AJ_PASSWORD: 'aj-pass', ADMIN_KYLE_PASSWORD: 'kyle-pass', SESSION_SECRET: 's', VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey, NODE_TLS_REJECT_UNAUTHORIZED: '0', PRODUCER_INFO: 'Reg <1>' } });
   await new Promise((r) => child.stdout.on('data', r));
 });
-after(() => { child.kill(); mock.close(); fs.rmSync(dir, { recursive: true }); });
+after(() => { child.kill(); mock.close(); pushMock.close(); fs.rmSync(dir, { recursive: true }); });
 
 test('an order is priced by the server, saved, and emailed to both owners and the customer', async () => {
   const r = await post('/api/order', { ...good, total: 1, price: 1 });
@@ -95,4 +105,26 @@ test('pages carry the Oklahoma label and no Oregon copy', async () => {
   assert.ok(product.includes('Reg &lt;1&gt;'));
   for (const p of ['/', '/faq.html', '/product.html']) assert.doesNotMatch(await (await fetch(base + p)).text(), /oregon|bend\b|desert|redmond|tumalo/i);
   assert.equal((await fetch(base + '/..%2fserver.js')).status, 403);
+});
+
+test('a signed-in phone gets a push for each order, and a dead phone is dropped', async () => {
+  const ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys();
+  const device = { endpoint: `https://localhost:${pushMock.address().port}/phone`, keys: { p256dh: ecdh.getPublicKey('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
+  const devices = () => JSON.parse(fs.readFileSync(path.join(dir, 'devices.json'), 'utf8'));
+  const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); assert.ok(f()); };
+  assert.equal((await post('/admin/api/device', device)).status, 401);
+  const Cookie = await login('kyle', 'kyle-pass');
+  assert.equal((await post('/admin/api/device', { ...device, endpoint: 'http://localhost/x' }, { Cookie })).status, 400);
+  assert.equal((await post('/admin/api/device', device, { Cookie })).status, 200);
+  assert.equal((await post('/admin/api/device', device, { Cookie })).status, 200);
+  assert.equal(devices().length, 1);
+  assert.equal(devices()[0].user, 'kyle');
+  const n = pushes.length;
+  assert.equal((await post('/api/order', good)).status, 200);
+  await until(() => pushes.length === n + 1);
+  assert.match(pushes[n].headers.authorization, /^(vapid|WebPush) /);
+  assert.equal(pushes[n].headers['content-encoding'], 'aes128gcm');
+  pushStatus = 410;
+  assert.equal((await post('/api/order', good)).status, 200);
+  await until(() => devices().length === 0);
 });

@@ -1,0 +1,14 @@
+{
+  "name": "bread-start",
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "web-push": "^4.0.0"
+  }
+}

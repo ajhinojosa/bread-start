@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const LABEL = { new: 'New', confirmed: 'Confirmed', ready: 'Ready', done: 'Done', canceled: 'Canceled' };
 const OPEN = ['new', 'confirmed', 'ready'];
 const FILTERS = { open: 'Open', ...LABEL, all: 'All' };
-let orders = [], today = '', filter = 'open', mail = 'on';
+let orders = [], today = '', filter = 'open', mail = 'on', pushKey = '';
 
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
@@ -13,7 +13,7 @@ const matches = (o, f) => f === 'all' || (f === 'open' ? OPEN.includes(o.status)
 
 function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
 function mailNotice() {
-  notice(mail === 'off' ? "Email alerts are off. New orders only show up here, and customers don't get a confirmation." : mail === 'failing' ? 'The last order email failed to send. Check for new orders here.' : '');
+  notice(mail === 'off' ? "Email is off, so customers don't get a confirmation. Contact them after each order." : mail === 'failing' ? 'The last order email failed to send. Check for new orders here.' : '');
 }
 
 async function api(url, body) {
@@ -68,13 +68,14 @@ function card(o) {
 
 async function load() {
   const d = await api('/admin/api/orders');
-  ({ orders, today, mail } = d);
+  ({ orders, today, mail, pushKey } = d);
   $('who').textContent = `Signed in as ${d.user}`;
   mailNotice();
   render();
+  showPhone(pushKey);
 }
 $('q').addEventListener('input', render);
-$('logout').onclick = async () => { try { await api('/admin/logout', {}); location.reload(); } catch (e) { notice("Couldn't sign out. Try again."); } };
+$('logout').onclick = async () => { try { await removeDevice(); await api('/admin/logout', {}); location.reload(); } catch (e) { notice("Couldn't sign out. Try again."); } };
 const refresh = () => load().catch(() => notice("Couldn't load orders. Check your connection."));
 refresh();
 // Pick up new orders when returning to the tab, unless a status menu is in use.
