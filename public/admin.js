@@ -51,7 +51,7 @@ function empty(q) {
   } else if (filter === 'open' || !orders.length) {
     box.append(el('h2', orders.length ? 'No open orders' : 'No orders yet'), el('p', 'New orders land here, soonest due first. Share the order page to bring some in.'));
     act('Share the order page', async () => {
-      const url = location.origin + '/order.html';
+      const url = location.origin + '/order';
       try {
         if (navigator.share) await navigator.share({ title: "Kyle's Bakes", url });
         else { await navigator.clipboard.writeText(url); box.querySelector('button').textContent = 'Link copied'; }

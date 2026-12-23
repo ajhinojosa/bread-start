@@ -110,10 +110,16 @@ test('repeated wrong passwords lock that address out', async () => {
 });
 
 test('pages carry the Oklahoma label and no Oregon copy', async () => {
-  const product = await (await fetch(base + '/order.html')).text();
+  const product = await (await fetch(base + '/order')).text();
   assert.ok(product.includes('This product was produced in a facility that is exempt from government licensing and inspection.'));
   assert.ok(product.includes('Reg &lt;1&gt;'));
-  for (const p of ['/', '/faq.html', '/order.html']) assert.doesNotMatch(await (await fetch(base + p)).text(), /oregon|bend\b|desert|redmond|tumalo|bread start|—/i);
+  for (const [from, to] of [['/order.html?add=x', '/order?add=x'], ['/faq.html', '/faq'], ['/index.html', '/'], ['/product.html', '/order'], ['/order/', '/order']]) {
+    const r = await fetch(base + from, { redirect: 'manual' });
+    assert.equal(r.status, 301);
+    assert.equal(r.headers.get('location'), to);
+  }
+  for (const p of ['/', '/faq', '/order']) assert.doesNotMatch(await (await fetch(base + p)).text(), /\.html/);
+  for (const p of ['/', '/faq', '/order']) assert.doesNotMatch(await (await fetch(base + p)).text(), /oregon|bend\b|desert|redmond|tumalo|bread start|—/i);
   assert.equal((await fetch(base + '/..%2fserver.js')).status, 403);
 });
 
@@ -205,7 +211,7 @@ test('menu edits reach the pages, the prices and the label, and bad ones are ref
   const get = async () => (await (await fetch(base + '/admin/api/menu', { headers: { Cookie } })).json()).menu;
   const save = (m) => post('/admin/api/menu', m, { Cookie });
   const page = async (p) => (await fetch(base + p)).text();
-  for (const p of ['/', '/faq.html', '/order.html']) assert.doesNotMatch(await page(p), /\{\{|undefined|null/);
+  for (const p of ['/', '/faq', '/order']) assert.doesNotMatch(await page(p), /\{\{|undefined|null/);
   const start = await get();
   const edit = (f) => { const m = structuredClone(start); f(m); return m; };
   for (const [f, item] of [[(m) => (m.items[3].price = ''), 3], [(m) => (m.items[3].five = 50), 3], [(m) => (m.items[0].name = ' '), 0], [(m) => (m.items[0].contains = 'milk'), 0], [(m) => (m.groups.loaves.price = 'ten')], [(m) => (m.groups.loaves.price = '1.234')], [(m) => (m.groups.pizza.contains = '')], [(m) => (m.delivery.tiers[0].fee = '-5')], [(m) => (m.delivery.tiers[2].fee = '9')]]) {
@@ -227,7 +233,7 @@ test('menu edits reach the pages, the prices and the label, and bad ones are ref
   assert.equal(now.by, 'Kyle');
   const cheddar = now.items.at(-1);
   assert.equal(cheddar.pic, '');
-  const home = await page('/'), order = await page('/order.html');
+  const home = await page('/'), order = await page('/order');
   assert.ok(home.includes('5 for $45.50') && home.includes('Cheddar &lt;loaf&gt;') && !home.includes('Long loaf'));
   assert.ok(order.includes('Contains wheat, milk.') && order.includes('Free on orders of $50 or more.'));
   assert.ok(!(await page('/menu.js')).includes('Long loaf'));
@@ -255,6 +261,6 @@ test('menu edits reach the pages, the prices and the label, and bad ones are ref
   }
   assert.equal((await save({ ...now, delivery: { ...now.delivery, on: false }, items: [] })).status, 200);
   assert.equal((await buy({ round: 1 })).status, 400);
-  for (const p of ['/', '/faq.html', '/order.html']) assert.doesNotMatch(await page(p), /\{\{|undefined|or delivery|local delivery/i);
+  for (const p of ['/', '/faq', '/order']) assert.doesNotMatch(await page(p), /\{\{|undefined|or delivery|local delivery/i);
   assert.equal(fs.readFileSync(path.join(dir, 'menu-log.jsonl'), 'utf8').trim().split('\n').length, 2);
 });

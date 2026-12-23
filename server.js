@@ -411,6 +411,10 @@ async function handleAdmin(req, res, p) {
   return json(res, 404, { error: 'Not found' });
 }
 
+// Public pages have addresses without ".html"; the old addresses still work, so saved links do not break.
+const CLEAN = { '/': '/index.html', '/order': '/order.html', '/faq': '/faq.html' };
+const MOVED = { '/index.html': '/', '/order.html': '/order', '/faq.html': '/faq', '/product.html': '/order', '/order/': '/order', '/faq/': '/faq' };
+
 http.createServer(async (req, res) => {
   try {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -419,12 +423,12 @@ http.createServer(async (req, res) => {
     if (env.PUBLIC_URL && (req.method === 'GET' || req.method === 'HEAD') && req.headers.host !== new URL(SITE).host) return send(res, 301, '', undefined, { Location: new URL(SITE).origin + req.url });
     if (p === '/api/order' && req.method === 'POST') return await handleOrder(req, res);
     if (p === '/api/delivery' && req.method === 'POST') return await handleQuote(req, res);
-    if (p === '/product.html') return send(res, 301, '', undefined, { Location: '/order.html' });
+    if (Object.hasOwn(MOVED, p) && (req.method === 'GET' || req.method === 'HEAD')) return send(res, 301, '', undefined, { Location: MOVED[p] + new URL(req.url, 'http://x').search });
     if (p === '/admin/') return send(res, 302, '', undefined, { Location: '/admin' });
     if (p === '/admin' || p.startsWith('/admin/')) return await handleAdmin(req, res, p);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     if (p === '/menu.js') return send(res, 200, Menu.forBrowser(store.menu), TYPES['.js'], { 'Cache-Control': 'no-cache' });
-    if (p.endsWith('/')) p += 'index.html';
+    if (Object.hasOwn(CLEAN, p)) p = CLEAN[p];
     const file = path.normalize(path.join(PUBLIC, p));
     if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
     fs.readFile(file, (err, buf) => {

@@ -107,7 +107,7 @@ function words(menu, producer) {
   const from = (key) => { const p = priced(key).map((i) => i.price); return p.length ? money(Math.min(...p)) : ''; };
   const row = (i) => {
     const p = i.price ? i : GROUPS[i.group];
-    return `<tr><th scope="row"><span class="with-thumb">${i.img ? `<img class="thumb" src="${i.img}" alt="" width="64" height="64">` : ''}<span><a class="cz" href="/order.html?add=${i.id}">${esc(i.name)}</a><span class="dish">${esc(i.note)}</span></span></span></th><td class="p">${money(p.price)}</td><td class="p">${p.bundle ? money(p.bundle.price) : ''}</td></tr>`;
+    return `<tr><th scope="row"><span class="with-thumb">${i.img ? `<img class="thumb" src="${i.img}" alt="" width="64" height="64">` : ''}<span><a class="cz" href="/order?add=${i.id}">${esc(i.name)}</a><span class="dish">${esc(i.note)}</span></span></span></th><td class="p">${money(p.price)}</td><td class="p">${p.bundle ? money(p.bundle.price) : ''}</td></tr>`;
   };
   const board = ITEMS.filter((i) => i.group !== 'starter');
   const label = (name, f) => `<dt>${esc(name)}</dt><dd>${esc(dot(f.ingredients))} <strong>Contains ${esc(dot(f.contains))}</strong></dd>`;
@@ -124,7 +124,7 @@ function words(menu, producer) {
     STICKER: loaf ? `<div class="price-sticker" aria-hidden="true"><span class="label">${loaf.bundle ? `${money(loaf.price)} a loaf` : 'Every loaf'}</span><b>${loaf.bundle ? `5 for ${money(loaf.bundle.price)}` : money(loaf.price)}</b></div>` : '',
     BOARD_SUB: loaf?.bundle ? 'Mix any loaves you like to make five.' : 'Baked to order.',
     BOARD: board.map(row).join('\n          ') || '<tr><th scope="row">Nothing on the board right now. Check back soon.</th><td></td><td></td></tr>',
-    STARTER: from('starter') ? `Want to bake your own? <a href="/order.html#starter">Live sourdough starter</a> from ${from('starter')} a jar.` : '',
+    STARTER: from('starter') ? `Want to bake your own? <a href="/order#starter">Live sourdough starter</a> from ${from('starter')} a jar.` : '',
     CLOSER: loaf?.bundle ? `Five loaves, ${money(loaf.bundle.price)}.` : 'Fresh bread, baked for you.',
     ORDER_LEDE: [loaf && `Loaves are ${each(loaf)}.`, pizza.length && `Pizza doughs start at ${from('pizza')}.`, 'Pay when you get them.'].filter(Boolean).join(' '),
     FIVE_FAQ: [loaf?.bundle && `Any five loaves are ${money(loaf.bundle.price)}, in any mix of shapes.`, ...pizza.filter((i) => i.bundle).map((i) => `${esc(i.name)}: ${money(i.price)} each, five for ${money(i.bundle.price)}.`), 'Any other mix is priced one at a time, and the order page adds it up for you.'].filter(Boolean).join(' '),
