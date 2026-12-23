@@ -8,6 +8,7 @@ const webpush = webpushModule.default || webpushModule;
 const { MAX_EACH, drive, money } = require('./public/catalog.js');
 const Menu = require('./menu.js');
 const { locate, quote } = require('./delivery.js');
+const { suggest } = require('./addresses.js');
 
 const env = process.env;
 const PORT = env.PORT || 8080;
@@ -50,9 +51,9 @@ const SECURITY = {
 };
 
 // ---------- small helpers ----------
-const buckets = { submit: new Map(), login: new Map(), quote: new Map() };
-const WINDOW = { submit: 10 * 60000, login: 15 * 60000, quote: 10 * 60000 };
-const LIMIT = { submit: 5, login: 10, quote: 40 };
+const buckets = { suggest: new Map(), submit: new Map(), login: new Map(), quote: new Map() };
+const WINDOW = { suggest: 10 * 60000, submit: 10 * 60000, login: 15 * 60000, quote: 10 * 60000 };
+const LIMIT = { suggest: 600, submit: 5, login: 10, quote: 40 };
 function recent(kind, ip) {
   const now = Date.now();
   const list = (buckets[kind].get(ip) || []).filter((t) => now - t < WINDOW[kind]);
@@ -165,7 +166,7 @@ async function parseOrder(d) {
   const place = d.method === 'delivery' ? quote(await locate(address), DELIVERY.tiers) : { fee: 0 };
   if (place.down) return fail('address', "We couldn't check that address just now. Please try again in a minute, or choose pickup.");
   if (d.method === 'delivery' && !place.found) return fail('address', "We couldn't find that address, so we can't price the delivery. Please check it, or choose pickup.");
-  if (place.out) return fail('address', "That address is outside our delivery area. Please choose pickup, or check the address.");
+  if (place.out) return fail('address', "Sorry, Kyle can't deliver that far. You can still choose pickup.");
   const { lines, total, delivery } = store.shop.priceOrder(qty, place.fee);
   // Never charge a price the customer did not see.
   if (typeof d.shown === 'number' && d.shown !== total) return fail('items', 'Our prices just changed. Please refresh the page and order again.');
@@ -280,6 +281,15 @@ async function handleQuote(req, res) {
   const address = typeof d?.address === 'string' ? d.address.trim().slice(0, 300) : '';
   if (address.length < 5) return json(res, 400, { error: 'Please enter the delivery address.' });
   return json(res, 200, quote(await locate(address), store.menu.delivery.tiers));
+}
+
+// Real addresses that match what someone has typed so far. Sent as a POST so addresses stay out of access logs.
+async function handleSuggest(req, res) {
+  const ip = clientIp(req);
+  if (over('suggest', ip)) return json(res, 429, { error: 'Too many address checks. Please try again in 10 minutes.' });
+  hit('suggest', ip);
+  const d = await readJson(req);
+  return json(res, 200, { found: typeof d?.q === 'string' ? suggest(d.q).map((s) => s.label) : [] });
 }
 
 async function handleOrder(req, res) {
@@ -440,6 +450,7 @@ http.createServer(async (req, res) => {
     // One address only: the phone app and its notifications belong to the address they were installed from.
     if (env.PUBLIC_URL && (req.method === 'GET' || req.method === 'HEAD') && req.headers.host !== new URL(SITE).host) return send(res, 301, '', undefined, { Location: new URL(SITE).origin + req.url });
     if (p === '/api/order' && req.method === 'POST') return await handleOrder(req, res);
+    if (p === '/api/address' && req.method === 'POST') return await handleSuggest(req, res);
     if (p === '/api/delivery' && req.method === 'POST') return await handleQuote(req, res);
     if (Object.hasOwn(MOVED, p) && (req.method === 'GET' || req.method === 'HEAD')) return send(res, 301, '', undefined, { Location: MOVED[p] + new URL(req.url, 'http://x').search });
     if (p === '/admin/') return send(res, 302, '', undefined, { Location: '/admin' });

@@ -50,12 +50,11 @@
             <div class="field"><label class="f" for="date" id="date-label">Pickup date</label><input id="date" name="date" type="date" required></div>
             <div class="field"><label class="f" for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40" required></div>
             <div class="field"><label class="f" for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" maxlength="200" required></div>
-            <div class="field wide" id="address-field" role="group" aria-labelledby="address-title">
-              <div class="address-head"><strong id="address-title">Address (optional)</strong><button type="button" class="link" id="address-clear" hidden>Clear address</button></div>
-              <div class="address">
-                <div><label class="f" for="address">Street</label><input id="address" name="address" autocomplete="address-line1" maxlength="200"></div>
-                <div><label class="f" for="city">City</label><input id="city" name="city" autocomplete="address-level2" maxlength="60"></div>
-                <div><label class="f" for="zip">ZIP</label><input id="zip" name="zip" autocomplete="postal-code" inputmode="numeric" maxlength="10"></div>
+            <div class="field wide" id="address-field">
+              <div class="address-head"><label class="f" for="address" id="address-title">Address (optional)</label><button type="button" class="link" id="address-clear" hidden>Clear address</button></div>
+              <div class="combo">
+                <input id="address" name="address" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="address-list" aria-describedby="drive" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="200" placeholder="Start with your house number">
+                <ul id="address-list" role="listbox" aria-label="Matching addresses" hidden></ul>
               </div>
               <p class="drive" id="drive" role="status"></p><p class="credit" id="drive-credit" hidden>Drive times use map data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p></div>
             <div class="field wide"><label class="f" for="notes">Notes (optional)</label><textarea id="notes" name="notes" rows="3" maxlength="1000"></textarea></div>

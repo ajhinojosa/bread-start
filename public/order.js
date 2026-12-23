@@ -63,22 +63,18 @@ const delivering = () => form.elements.method.value === 'delivery';
 let place = null, checking = null, checked = '', timer;
 const current = () => priceOrder(qty, delivering() ? place?.fee ?? null : 0);
 const say = (text, bad) => { $('drive').textContent = text; $('drive').className = bad ? 'drive bad' : 'drive'; };
-const ADDRESS = ['address', 'city', 'zip'];
 const typed = (id) => $(id).value.trim();
-const whole = () => typed('address').length > 2 && !!(typed('city') || typed('zip'));
-const address = () => [typed('address'), typed('city'), `OK ${typed('zip')}`.trim()].filter(Boolean).join(', ');
+const whole = () => /\d/.test(typed('address')) && typed('address').length > 6;
 function forget() { // drop the last answer, including one still on its way
-  clearTimeout(timer);
   place = checking = null;
   checked = '';
-  say(delivering() ? 'The delivery price is set by distance. Enter your address to see yours.' : "Not needed for pickup. Add it if you'd like Kyle to have it.");
-  $('address-clear').hidden = !ADDRESS.some(typed);
+  say(delivering() ? 'Pick your address from the list to see your delivery price. It is set by distance.' : "Not needed for pickup. Add it if you'd like Kyle to have it.");
+  $('address-clear').hidden = !typed('address');
   refresh();
 }
 function checkAddress() {
-  clearTimeout(timer);
   if (!delivering()) return null; // pickup has nothing to price
-  const asked = address();
+  const asked = typed('address');
   if (whole() && asked === checked) return checking;
   forget();
   if (!whole()) return null;
@@ -94,19 +90,56 @@ function checkAddress() {
     place = p || { found: false, fee: null };
     if (!place.found) checked = ''; // so the same address can be tried again
     if (!p || p.down) say("We couldn't check that address just now. Please try again in a minute, or choose pickup.", true);
-    else if (p.out) say(`${p.matched} is outside our delivery area. Please try another address or choose pickup.`, true);
-    else if (!p.found) say("We couldn't find that address on the map. Check it, clear it to try another, or choose pickup.", true);
-    else say(`${p.matched}${p.minutes ? `, ${window.CATALOG.drive(p.minutes)}` : ''}. Delivery is ${p.fee ? money(p.fee) : 'free'}.`);
+    else if (p.out) say("Sorry, Kyle can't deliver that far. You can still choose pickup.", true);
+    else if (!p.found) say("We couldn't find that address on the map. Check it and include your city, or choose pickup.", true);
+    else say([p.matched === asked ? '' : p.matched, p.minutes && window.CATALOG.drive(p.minutes)].filter(Boolean).join(', ') + `. Delivery is ${p.fee ? money(p.fee) : 'free'}.`);
     refresh();
   })());
 }
-for (const id of ADDRESS) {
-  // Autofill changes several boxes at once and does not always leave the field, so look it up shortly after the last change.
-  $(id).addEventListener('input', () => { forget(); if (whole() && /^\d{5}/.test(typed('zip'))) timer = setTimeout(checkAddress, 900); });
-  $(id).addEventListener('change', () => { if (address() !== checked && !place) checkAddress(); });
+// ---------- the list of real addresses under the box ----------
+const box = $('address'), list = $('address-list');
+let options = [], at = -1, asking = 0;
+function close() { clearTimeout(timer); asking++; options = []; at = -1; list.hidden = true; list.replaceChildren(); box.setAttribute('aria-expanded', 'false'); box.removeAttribute('aria-activedescendant'); }
+function mark(i) {
+  at = i;
+  [...list.children].forEach((li, n) => li.setAttribute('aria-selected', n === i));
+  if (i < 0) box.removeAttribute('aria-activedescendant');
+  else { box.setAttribute('aria-activedescendant', `address-${i}`); list.children[i].scrollIntoView({ block: 'nearest' }); }
 }
-// Browsers only offer saved addresses for empty boxes, so all three have to be emptied.
-$('address-clear').onclick = () => { for (const id of ADDRESS) $(id).value = ''; forget(); $('address').focus(); };
+function choose(i) { box.value = options[i]; close(); forget(); checkAddress(); }
+async function suggest() {
+  const turn = ++asking, q = typed('address');
+  let found = [];
+  try {
+    const r = await fetch('/api/address', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }) });
+    if (r.ok) ({ found } = await r.json());
+  } catch {}
+  if (turn !== asking) return; // they typed more, or left
+  if (!found.length) { close(); if (whole() && delivering()) say('No match in the list yet. Keep typing, and include your city.'); return; }
+  options = found;
+  list.replaceChildren(...found.map((text, i) => {
+    const li = el('li', text);
+    li.id = `address-${i}`;
+    li.setAttribute('role', 'option');
+    li.onpointerdown = (e) => e.preventDefault(); // keep the cursor in the box, so leaving it does not close the list first
+    li.onclick = () => choose(i);
+    return li;
+  }));
+  list.hidden = false;
+  box.setAttribute('aria-expanded', 'true');
+  mark(-1);
+}
+box.addEventListener('input', () => { forget(); clearTimeout(timer); asking++; if (/^\s*\d+\s+\S/.test(box.value)) timer = setTimeout(suggest, 160); else close(); });
+box.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (at >= 0) choose(at); else { close(); checkAddress(); } return; } // never sends the order from here
+  if (list.hidden) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); mark((at + 1) % options.length); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); mark(at <= 0 ? options.length - 1 : at - 1); }
+  else if (e.key === 'Escape') close();
+});
+// An address that is not in the list can still be typed in full: it is looked up when they leave the box.
+box.addEventListener('blur', () => { close(); if (!place) checkAddress(); });
+$('address-clear').onclick = () => { box.value = ''; close(); forget(); box.focus(); };
 
 let last = 0;
 function refresh() {
@@ -129,7 +162,7 @@ function refresh() {
 let before = delivering();
 function method() {
   const delivery = delivering();
-  if (delivery !== before) { before = delivery; forget(); checkAddress(); } // an address typed for pickup gets priced when they switch
+  if (delivery !== before) { before = delivery; close(); forget(); checkAddress(); } // an address typed for pickup gets priced when they switch
   $('address-title').textContent = delivery ? 'Delivery address' : 'Address (optional)';
   $('drive-credit').hidden = !delivery;
   $('date-label').textContent = delivery ? 'Delivery date' : 'Pickup date';
@@ -182,10 +215,9 @@ form.addEventListener('submit', async (e) => {
   button.textContent = 'Sending…';
   try {
     if (delivering()) {
-      if (typed('address') && !whole()) return showError('Please add the city or ZIP code.', 'city');
       if (!place) await checkAddress();
     }
-    const r = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), address: typed('address') && address(), items: qty, shown: current().total }) });
+    const r = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(new FormData(form)), items: qty, shown: current().total }) });
     const d = await r.json();
     if (!r.ok) return showError(d.error || 'Something went wrong. Please try again.', d.field);
     $('done-number').textContent = d.number;

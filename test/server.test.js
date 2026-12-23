@@ -162,6 +162,24 @@ test('a delivery fee can be waived and put back, and pickup can carry an address
   }
 });
 
+test('typing an address suggests real ones, and far ones are turned down for delivery only', async () => {
+  const find = async (q) => (await (await post('/api/address', { q })).json()).found;
+  const near = '1200 Sam Noble Parkway, Ardmore, OK 73401', far = '100 West Main Street, Davis, OK 73030';
+  assert.equal((await find('1200 sam nob'))[0], near);
+  assert.equal((await find('1200 Sam Noble Pkwy apt 4'))[0], near.replace(',', ' Apt 4,'));
+  assert.ok((await find('100 w main st davis')).includes(far));
+  assert.ok((await find('23 s washington')).every((a) => !a.includes('North')));
+  for (const q of ['', '23', 'main', 5, null, '((((']) assert.deepEqual(await find(q), []);
+  assert.equal((await post('/api/address', { q: '1 '.repeat(5000) })).status, 200);
+  const ask = async (address) => (await post('/api/delivery', { address })).json();
+  assert.deepEqual([(await ask(near)).minutes, (await ask(near)).matched], [15, near]);
+  assert.deepEqual([(await ask(far)).found, (await ask(far)).out], [true, true]);
+  const ip = { 'X-Real-IP': '6.6.6.6' };
+  const no = await post('/api/order', { ...good, address: far }, ip);
+  assert.deepEqual([no.status, (await no.json()).error], [400, "Sorry, Kyle can't deliver that far. You can still choose pickup."]);
+  assert.equal((await post('/api/order', { ...good, method: 'pickup', address: far }, ip)).status, 200);
+});
+
 test('repeated wrong passwords lock that address out', async () => {
   const h = { 'X-Real-IP': '8.8.8.8' };
   const codes = await Promise.all(Array.from({ length: 14 }, () => post('/admin/login', { user: 'aj', password: 'no' }, h).then((r) => r.status)));
